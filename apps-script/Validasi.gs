@@ -1,0 +1,225 @@
+/**
+ * Validasi.gs — F14 Custom menu "Monitoring ST -> Validasi Data" untuk data historis impor manual.
+ */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Monitoring ST')
+    .addItem('Validasi Data', 'validasiData')
+    .addSeparator()
+    .addItem('Setup Awal Sheet', 'setup')
+    .addToUi();
+}
+
+function validasiData() {
+  var ss = getSpreadsheet_();
+  var nowIso = nowJakartaIso_();
+  var issues = [];
+
+  var addIssue = function (level, sheetName, rowNum, colName, code, msg, val) {
+    issues.push([nowIso, level, sheetName, rowNum, colName, code, msg, String(val || '')]);
+  };
+
+  var highlight = function (sheet, rowNum, colIdx, color) {
+    if (colIdx >= 0 && rowNum >= 2) {
+      sheet.getRange(rowNum, colIdx + 1).setBackground(color);
+    }
+  };
+
+  var COLOR_ERR = '#FEE2E2';
+  var COLOR_WARN = '#FEF3C7';
+
+  // 1. Bersihkan sorotan lama & baca seluruh sheet
+  var shSurat = getSheet_(SHEET_NAMES.SURAT);
+  var shPenugasan = getSheet_(SHEET_NAMES.PENUGASAN);
+  var shPegawai = getSheet_(SHEET_NAMES.PEGAWAI);
+
+  [shSurat, shPenugasan, shPegawai].forEach(function (sh) {
+    var lr = sh.getLastRow();
+    var lc = sh.getLastColumn();
+    if (lr >= 2 && lc >= 1) {
+      sh.getRange(2, 1, lr - 1, lc).setBackground(null);
+    }
+  });
+
+  // 2. Validasi ref_unit
+  var validUnits = {};
+  var unitRows = readSheetObjects_(SHEET_NAMES.REF_UNIT);
+  unitRows.forEach(function (u) {
+    var nama = String(u.nama_unit || '').trim();
+    if (nama) validUnits[nama] = true;
+  });
+
+  // 3. Validasi pegawai
+  var hPeg = HEADERS.pegawai;
+  var pegawaiIds = {};
+  var pegRows = readSheetObjects_(SHEET_NAMES.PEGAWAI);
+  pegRows.forEach(function (p) {
+    var rowNum = p._rowNumber;
+    var id = String(p.id_pegawai || '').trim();
+    if (!validateIdPegawai_(id)) {
+      addIssue('ERROR', SHEET_NAMES.PEGAWAI, rowNum, 'id_pegawai', 'INVALID_ID', 'id_pegawai bukan 16 atau 18 digit angka.', id);
+      highlight(shPegawai, rowNum, hPeg.indexOf('id_pegawai'), COLOR_ERR);
+    } else if (pegawaiIds[id]) {
+      addIssue('ERROR', SHEET_NAMES.PEGAWAI, rowNum, 'id_pegawai', 'DUPLICATE_ID', 'id_pegawai duplikat di master pegawai.', id);
+      highlight(shPegawai, rowNum, hPeg.indexOf('id_pegawai'), COLOR_ERR);
+    } else {
+      pegawaiIds[id] = true;
+    }
+
+    var unit = String(p.unit || '').trim();
+    if (unit && Object.keys(validUnits).length > 0 && !validUnits[unit]) {
+      addIssue('WARNING', SHEET_NAMES.PEGAWAI, rowNum, 'unit', 'UNKNOWN_UNIT', 'unit tidak ditemukan di ref_unit.', unit);
+      highlight(shPegawai, rowNum, hPeg.indexOf('unit'), COLOR_WARN);
+    }
+  });
+
+  // 4. Validasi & auto-fill surat_tugas
+  var hSurat = HEADERS.surat_tugas;
+  var activeSuratIds = {};
+  var seenNomor = {};
+  var suratRows = readSheetObjects_(SHEET_NAMES.SURAT);
+
+  suratRows.forEach(function (s) {
+    var rowNum = s._rowNumber;
+    var dirty = false;
+
+    if (!String(s.id || '').trim()) {
+      s.id = Utilities.getUuid();
+      dirty = true;
+    }
+    if (!String(s.created_at || '').trim()) {
+      s.created_at = nowIso;
+      dirty = true;
+    }
+    if (s.revisi_ke === '' || s.revisi_ke === null || s.revisi_ke === undefined) {
+      s.revisi_ke = 0;
+      dirty = true;
+    }
+    if (!String(s.sumber_input || '').trim()) {
+      s.sumber_input = 'impor';
+      dirty = true;
+    }
+
+    var nomorOrig = String(s.nomor_surat || '');
+    var nomorNorm = normalizeNomorSurat_(nomorOrig);
+    if (nomorOrig !== nomorNorm) {
+      s.nomor_surat = nomorNorm;
+      dirty = true;
+    }
+
+    if (dirty) {
+      updateObjectRow_(SHEET_NAMES.SURAT, rowNum, s);
+    }
+
+    var isDel = toBool_(s.is_deleted);
+    if (!isDel) {
+      activeSuratIds[String(s.id)] = true;
+      if (nomorNorm) {
+        if (seenNomor[nomorNorm]) {
+          addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'nomor_surat', 'DUPLICATE_NOMOR', 'Nomor surat aktif duplikat (baris ' + seenNomor[nomorNorm] + ').', nomorNorm);
+          highlight(shSurat, rowNum, hSurat.indexOf('nomor_surat'), COLOR_ERR);
+        } else {
+          seenNomor[nomorNorm] = rowNum;
+        }
+      }
+    }
+
+    var tglTerbit = formatDateIso_(s.tanggal_terbit);
+    var tglMulai = formatDateIso_(s.tanggal_mulai);
+    var tglSelesai = formatDateIso_(s.tanggal_selesai);
+    var satuan = String(s.satuan_hari || '').trim().toLowerCase();
+    var jmlHari = Number(s.jumlah_hari || 0);
+
+    if (!isValidIsoDate_(tglTerbit)) {
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_terbit', 'INVALID_DATE', 'Tanggal terbit tidak valid.', s.tanggal_terbit);
+      highlight(shSurat, rowNum, hSurat.indexOf('tanggal_terbit'), COLOR_ERR);
+    }
+    if (!isValidIsoDate_(tglMulai)) {
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_mulai', 'INVALID_DATE', 'Tanggal mulai tidak valid.', s.tanggal_mulai);
+      highlight(shSurat, rowNum, hSurat.indexOf('tanggal_mulai'), COLOR_ERR);
+    }
+    if (!isValidIsoDate_(tglSelesai)) {
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'INVALID_DATE', 'Tanggal selesai tidak valid.', s.tanggal_selesai);
+      highlight(shSurat, rowNum, hSurat.indexOf('tanggal_selesai'), COLOR_ERR);
+    }
+    if (isValidIsoDate_(tglMulai) && isValidIsoDate_(tglSelesai) && tglSelesai < tglMulai) {
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'DATE_ORDER', 'tanggal_selesai lebih awal dari tanggal_mulai.', tglMulai + ' > ' + tglSelesai);
+      highlight(shSurat, rowNum, hSurat.indexOf('tanggal_selesai'), COLOR_ERR);
+    }
+    if (satuan !== 'kerja' && satuan !== 'kalender') {
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'satuan_hari', 'INVALID_SATUAN', 'satuan_hari harus kerja atau kalender.', s.satuan_hari);
+      highlight(shSurat, rowNum, hSurat.indexOf('satuan_hari'), COLOR_ERR);
+    } else if (isValidIsoDate_(tglMulai) && isValidIsoDate_(tglSelesai) && tglSelesai >= tglMulai) {
+      var expected = hitungHariAktif_(tglMulai, tglSelesai, satuan);
+      if (jmlHari !== expected) {
+        addIssue('WARNING', SHEET_NAMES.SURAT, rowNum, 'jumlah_hari', 'DAY_MISMATCH', 'jumlah_hari (' + jmlHari + ') berbeda dengan hitungan hari aktif (' + expected + ').', jmlHari);
+        highlight(shSurat, rowNum, hSurat.indexOf('jumlah_hari'), COLOR_WARN);
+      }
+    }
+  });
+
+  // 5. Validasi penugasan
+  var hPg = HEADERS.penugasan;
+  var allSuratIds = {};
+  suratRows.forEach(function (s) {
+    allSuratIds[String(s.id)] = true;
+  });
+
+  var pgRows = readSheetObjects_(SHEET_NAMES.PENUGASAN);
+  pgRows.forEach(function (pg) {
+    var rowNum = pg._rowNumber;
+    if (!String(pg.id || '').trim()) {
+      pg.id = Utilities.getUuid();
+      updateObjectRow_(SHEET_NAMES.PENUGASAN, rowNum, pg, ['id_pegawai']);
+    }
+    var sId = String(pg.surat_id || '').trim();
+    if (!sId || !allSuratIds[sId]) {
+      addIssue('ERROR', SHEET_NAMES.PENUGASAN, rowNum, 'surat_id', 'ORPHAN_SURAT_ID', 'surat_id tidak ditemukan di sheet surat_tugas.', sId);
+      highlight(shPenugasan, rowNum, hPg.indexOf('surat_id'), COLOR_ERR);
+    }
+
+    var idPeg = String(pg.id_pegawai || '').trim();
+    if (!validateIdPegawai_(idPeg)) {
+      addIssue('ERROR', SHEET_NAMES.PENUGASAN, rowNum, 'id_pegawai', 'INVALID_ID', 'id_pegawai bukan 16 atau 18 digit angka.', idPeg);
+      highlight(shPenugasan, rowNum, hPg.indexOf('id_pegawai'), COLOR_ERR);
+    } else if (!pegawaiIds[idPeg]) {
+      addIssue('WARNING', SHEET_NAMES.PENUGASAN, rowNum, 'id_pegawai', 'UNKNOWN_PEGAWAI', 'id_pegawai belum terdaftar di master pegawai.', idPeg);
+      highlight(shPenugasan, rowNum, hPg.indexOf('id_pegawai'), COLOR_WARN);
+    }
+  });
+
+  // 6. Tulis hasil ke sheet _validasi
+  var shVal = ss.getSheetByName(SHEET_NAMES.VALIDASI);
+  if (!shVal) {
+    shVal = ss.insertSheet(SHEET_NAMES.VALIDASI);
+  }
+  shVal.clear();
+  var valHeaders = HEADERS._validasi;
+  shVal.getRange(1, 1, 1, valHeaders.length).setValues([valHeaders]).setFontWeight('bold').setBackground('#0F2942').setFontColor('#FFFFFF');
+  shVal.setFrozenRows(1);
+  if (issues.length > 0) {
+    shVal.getRange(2, 1, issues.length, valHeaders.length).setValues(issues);
+  }
+
+  invalidateDashboardCache_();
+
+  var errCount = issues.filter(function (r) {
+    return r[1] === 'ERROR';
+  }).length;
+  var warnCount = issues.filter(function (r) {
+    return r[1] === 'WARNING';
+  }).length;
+
+  try {
+    SpreadsheetApp.getUi().alert(
+      'Validasi Data Selesai',
+      'Ditemukan ' + errCount + ' ERROR dan ' + warnCount + ' WARNING.\nLihat rincian pada sheet "_validasi".',
+      SpreadsheetApp.getUi().ButtonSet.OK
+    );
+  } catch (e) {
+    // Abaikan jika dipanggil di luar konteks UI Spreadsheet
+  }
+
+  return { errors: errCount, warnings: warnCount, total: issues.length };
+}

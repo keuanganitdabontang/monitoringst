@@ -1,0 +1,90 @@
+import type {
+  ApiResponse,
+  DashboardCompactPayload,
+  JenisId,
+  LoginResult,
+  Pegawai,
+  SaveSuratResult,
+  SuratInputPayload,
+  SuratTugasAdmin,
+} from '../types/models';
+
+async function postGas<T>(apiUrl: string, body: Record<string, unknown>): Promise<ApiResponse<T>> {
+  // PRD §7.2: Content-Type: text/plain menghindari CORS preflight OPTIONS pada Google Apps Script
+  const res = await fetch(apiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: {
+        code: `HTTP_${res.status}`,
+        message: `Gagal terhubung ke server Apps Script (HTTP ${res.status}).`,
+      },
+    };
+  }
+  return (await res.json()) as ApiResponse<T>;
+}
+
+export function createGasApi(apiUrl: string) {
+  const baseUrl = apiUrl.trim();
+  return {
+    async getDashboardCompact(tahun?: number): Promise<ApiResponse<DashboardCompactPayload>> {
+      const qs = new URLSearchParams({ action: 'getDashboardData' });
+      if (tahun) qs.set('tahun', String(tahun));
+      const res = await fetch(`${baseUrl}?${qs.toString()}`, { method: 'GET' });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: {
+            code: `HTTP_${res.status}`,
+            message: `Gagal memuat data dashboard (HTTP ${res.status}).`,
+          },
+        };
+      }
+      return (await res.json()) as ApiResponse<DashboardCompactPayload>;
+    },
+
+    async login(pin: string): Promise<ApiResponse<LoginResult>> {
+      return postGas<LoginResult>(baseUrl, { action: 'login', pin });
+    },
+
+    async getSuratAdmin(token: string, suratId: string): Promise<ApiResponse<SuratTugasAdmin>> {
+      return postGas<SuratTugasAdmin>(baseUrl, { action: 'getSuratAdmin', token, id: suratId });
+    },
+
+    async saveSurat(
+      token: string,
+      payload: { data: SuratInputPayload; mode: 'baru' | 'revisi' }
+    ): Promise<ApiResponse<SaveSuratResult>> {
+      return postGas<SaveSuratResult>(baseUrl, { action: 'saveSurat', token, ...payload });
+    },
+
+    async updateSurat(
+      token: string,
+      payload: { id: string; data: SuratInputPayload }
+    ): Promise<ApiResponse<SaveSuratResult>> {
+      return postGas<SaveSuratResult>(baseUrl, { action: 'updateSurat', token, ...payload });
+    },
+
+    async deleteSurat(token: string, suratId: string): Promise<ApiResponse<{ id: string }>> {
+      return postGas<{ id: string }>(baseUrl, { action: 'deleteSurat', token, id: suratId });
+    },
+
+    async addPegawai(
+      token: string,
+      payload: {
+        id_pegawai: string;
+        jenis_id?: JenisId;
+        nama: string;
+        nama_lengkap: string;
+        jabatan?: string;
+        unit?: string;
+      }
+    ): Promise<ApiResponse<Pegawai>> {
+      return postGas<Pegawai>(baseUrl, { action: 'addPegawai', token, ...payload });
+    },
+  };
+}

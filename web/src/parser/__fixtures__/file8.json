@@ -1,0 +1,296 @@
+[
+  {
+    "str": "PEMERINTAH KOTA BONTANG",
+    "x": 205,
+    "y": 785,
+    "width": 185
+  },
+  {
+    "str": "INSPEKTORAT DAERAH",
+    "x": 215,
+    "y": 768,
+    "width": 165
+  },
+  {
+    "str": "SURAT TUGAS",
+    "x": 255,
+    "y": 740,
+    "width": 85
+  },
+  {
+    "str": "No Surat:700/135 - 2026/ITDA.01",
+    "x": 180,
+    "y": 722,
+    "width": 155
+  },
+  {
+    "str": "Tahun:2026",
+    "x": 350,
+    "y": 722,
+    "width": 58
+  },
+  {
+    "str": "No",
+    "x": 52,
+    "y": 690,
+    "width": 14
+  },
+  {
+    "str": "Nama",
+    "x": 86,
+    "y": 690,
+    "width": 32
+  },
+  {
+    "str": "Jabatan",
+    "x": 365,
+    "y": 690,
+    "width": 38
+  },
+  {
+    "str": "Jumlah hari",
+    "x": 486,
+    "y": 690,
+    "width": 54
+  },
+  {
+    "str": "1.",
+    "x": 52,
+    "y": 668,
+    "width": 10
+  },
+  {
+    "str": "Enik Ruswati , S.E., M.M., Ak., CA, CRA, CGCAE, CFrA, CGRE",
+    "x": 86,
+    "y": 668,
+    "width": 265
+  },
+  {
+    "str": "NIP, 196810291990032005",
+    "x": 86,
+    "y": 658,
+    "width": 120
+  },
+  {
+    "str": "2.",
+    "x": 52,
+    "y": 642,
+    "width": 10
+  },
+  {
+    "str": "Budi Santoso, S.E., M.Si., Ak.",
+    "x": 86,
+    "y": 642,
+    "width": 138
+  },
+  {
+    "str": "NIP, 197804122003121004",
+    "x": 86,
+    "y": 632,
+    "width": 120
+  },
+  {
+    "str": "3.",
+    "x": 52,
+    "y": 616,
+    "width": 10
+  },
+  {
+    "str": "Wahyu Nugroho, S.E., M.Ak.",
+    "x": 86,
+    "y": 616,
+    "width": 119.6
+  },
+  {
+    "str": "NIP, 198603152010011007",
+    "x": 86,
+    "y": 606,
+    "width": 120
+  },
+  {
+    "str": "4.",
+    "x": 52,
+    "y": 590,
+    "width": 10
+  },
+  {
+    "str": "Andi Pratama, S.E.",
+    "x": 86,
+    "y": 590,
+    "width": 82.8
+  },
+  {
+    "str": "NIP, 199103222015031002",
+    "x": 86,
+    "y": 580,
+    "width": 120
+  },
+  {
+    "str": "5.",
+    "x": 52,
+    "y": 564,
+    "width": 10
+  },
+  {
+    "str": "Dewi Lestari, S.Ak.",
+    "x": 86,
+    "y": 564,
+    "width": 87.39999999999999
+  },
+  {
+    "str": "NIP, 199307092018012007",
+    "x": 86,
+    "y": 554,
+    "width": 120
+  },
+  {
+    "str": "6.",
+    "x": 52,
+    "y": 538,
+    "width": 10
+  },
+  {
+    "str": "Fery Hakim Burhanuddin, A.Md.Ak.",
+    "x": 86,
+    "y": 538,
+    "width": 147.2
+  },
+  {
+    "str": "NIP, 200004182022011003",
+    "x": 86,
+    "y": 528,
+    "width": 120
+  },
+  {
+    "str": "Penanggung Jawab",
+    "x": 365,
+    "y": 668,
+    "width": 73.6
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 668,
+    "width": 34
+  },
+  {
+    "str": "Pengendali Teknis",
+    "x": 365,
+    "y": 642,
+    "width": 78.19999999999999
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 642,
+    "width": 34
+  },
+  {
+    "str": "Ketua Tim",
+    "x": 365,
+    "y": 616,
+    "width": 41.4
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 616,
+    "width": 34
+  },
+  {
+    "str": "Anggota",
+    "x": 365,
+    "y": 590,
+    "width": 32.199999999999996
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 590,
+    "width": 34
+  },
+  {
+    "str": "Anggota",
+    "x": 365,
+    "y": 564,
+    "width": 32.199999999999996
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 564,
+    "width": 34
+  },
+  {
+    "str": "Anggota",
+    "x": 365,
+    "y": 538,
+    "width": 32.199999999999996
+  },
+  {
+    "str": "25 hari",
+    "x": 486,
+    "y": 538,
+    "width": 34
+  },
+  {
+    "str": "Untuk Melaksanakan:",
+    "x": 52,
+    "y": 502,
+    "width": 95
+  },
+  {
+    "str": "Audit Kinerja Penyelenggaraan Infrastruktur Daerah Tahun Anggaran 2026",
+    "x": 165,
+    "y": 502,
+    "width": 315
+  },
+  {
+    "str": "pada Dinas Pekerjaan Umum dan Penataan Ruang Kota Bontang",
+    "x": 165,
+    "y": 489,
+    "width": 256.5
+  },
+  {
+    "str": "Waktu:",
+    "x": 52,
+    "y": 468,
+    "width": 34
+  },
+  {
+    "str": "25 hari kerja pada tanggal 26 Agu 2026-29 Sep 2026",
+    "x": 165,
+    "y": 468,
+    "width": 250
+  },
+  {
+    "str": "Pada Tanggal : 31 Agu 2026",
+    "x": 340,
+    "y": 436,
+    "width": 150
+  },
+  {
+    "str": "INSPEKTUR",
+    "x": 340,
+    "y": 414,
+    "width": 62
+  },
+  {
+    "str": "Enik Ruswati, S.E., M.M., Ak., CA",
+    "x": 340,
+    "y": 372,
+    "width": 160
+  },
+  {
+    "str": "NIP.196810291990032005",
+    "x": 340,
+    "y": 360,
+    "width": 120
+  },
+  {
+    "str": "Pemeriksa Inspektorat DILARANG menerima gratifikasi dalam bentuk apapun.",
+    "x": 140,
+    "y": 28,
+    "width": 320
+  }
+]
