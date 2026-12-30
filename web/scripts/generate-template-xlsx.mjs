@@ -58,9 +58,12 @@ const wsUnit = wb.getWorksheet('ref_unit');
   ['IRBANSUS', 'Inspektorat Pembantu Khusus', 5, 'TRUE'],
 ].forEach((row) => wsUnit.addRow(row));
 
-// Data Validations
+// Data Validations & format tanggal dd/mm/yyyy
 const wsSurat = wb.getWorksheet('surat_tugas');
 for (let r = 2; r <= 500; r += 1) {
+  wsSurat.getCell(r, 4).numFmt = 'dd/mm/yyyy';
+  wsSurat.getCell(r, 6).numFmt = 'dd/mm/yyyy';
+  wsSurat.getCell(r, 7).numFmt = 'dd/mm/yyyy';
   wsSurat.getCell(r, 8).dataValidation = { type: 'list', allowBlank: true, formulae: ['"kerja,kalender"'] };
   wsSurat.getCell(r, 11).dataValidation = { type: 'list', allowBlank: true, formulae: ['"pdf,manual,impor"'] };
   wsSurat.getCell(r, 12).dataValidation = { type: 'list', allowBlank: true, formulae: ['"TRUE,FALSE"'] };
@@ -80,7 +83,7 @@ wsHelp.getColumn(1).width = 28;
 wsHelp.getColumn(2).width = 92;
 [
   ['1. Format NIP / NIK', 'Kolom id_pegawai pada sheet pegawai dan penugasan sudah diformat sebagai Teks (@). Jangan ubah menjadi General/Number agar 16/18 digit tidak terpotong atau berubah menjadi notasi ilmiah (E+).'],
-  ['2. Format Tanggal', 'Gunakan format YYYY-MM-DD (contoh: 2026-07-13) pada kolom tanggal_terbit, tanggal_mulai, dan tanggal_selesai.'],
+  ['2. Format Tanggal', 'Gunakan format dd/mm/yyyy (contoh: 13/07/2026) pada kolom tanggal_terbit, tanggal_mulai, dan tanggal_selesai.'],
   ['3. Impor Data Historis', 'Kosongkan kolom id, created_at, revisi_ke, dan sumber_input jika belum ada. Setelah ditempel, buka menu Monitoring ST -> Validasi Data untuk mengisi otomatis dan memeriksa konsistensi.'],
   ['4. NIK Non-PNS', 'Personil tanpa NIP diinput manual menggunakan NIK 16 digit dengan jenis_id = NIK.'],
   ['5. Unit Kerja (ref_unit)', 'Sesuaikan daftar unit kerja pada sheet ref_unit. Dropdown kolom pegawai.unit merujuk otomatis ke ref_unit!$B$2:$B$200.'],

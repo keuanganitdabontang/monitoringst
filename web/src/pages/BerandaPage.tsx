@@ -11,6 +11,7 @@ import {
 import { useDashboard } from '../context/DashboardContext';
 import { computeBerandaStats, type PeriodeFilter } from '../domain/rekap';
 import { formatRentangTanggal, formatTanggalPanjang, todayJakartaIso } from '../domain/tanggal';
+import { DateInput } from '../components/DateInput';
 import { OverlapBadge } from '../components/OverlapBadge';
 
 export function BerandaPage() {
@@ -114,18 +115,16 @@ export function BerandaPage() {
 
           {selectedTahun === 'CUSTOM' && (
             <div className="flex items-center gap-1.5 text-xs">
-              <input
-                type="date"
+              <DateInput
                 value={customMulai}
-                onChange={(e) => setCustomMulai(e.target.value)}
-                className="input-field w-auto py-1.5 text-xs tabular-nums"
+                onChange={setCustomMulai}
+                className="input-field w-36 py-1.5 text-xs tabular-nums"
               />
               <span className="text-slate-400">s.d.</span>
-              <input
-                type="date"
+              <DateInput
                 value={customSelesai}
-                onChange={(e) => setCustomSelesai(e.target.value)}
-                className="input-field w-auto py-1.5 text-xs tabular-nums"
+                onChange={setCustomSelesai}
+                className="input-field w-36 py-1.5 text-xs tabular-nums"
               />
             </div>
           )}

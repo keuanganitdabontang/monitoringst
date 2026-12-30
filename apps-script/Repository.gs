@@ -47,14 +47,25 @@ function readSheetObjects_(sheetName) {
   return result;
 }
 
-function appendObjectRow_(sheetName, obj, textColumns) {
+function appendObjectRow_(sheetName, obj, textColumns, dateColumns) {
   var sheet = getSheet_(sheetName);
   var headers = HEADERS[sheetName];
-  var rowValues = headers.map(function (h) {
-    return obj[h] === undefined || obj[h] === null ? '' : obj[h];
-  });
   var targetRow = sheet.getLastRow() + 1;
-  var range = sheet.getRange(targetRow, 1, 1, headers.length);
+  var dateColSet = {};
+  if (dateColumns && dateColumns.length > 0) {
+    dateColumns.forEach(function (colName) {
+      dateColSet[colName] = true;
+    });
+  }
+
+  var rowValues = headers.map(function (h) {
+    var val = obj[h] === undefined || obj[h] === null ? '' : obj[h];
+    if (dateColSet[h] && val !== '') {
+      var sheetDt = isoToSheetDate_(val);
+      if (sheetDt) return sheetDt;
+    }
+    return val;
+  });
 
   if (textColumns && textColumns.length > 0) {
     textColumns.forEach(function (colName) {
@@ -64,21 +75,49 @@ function appendObjectRow_(sheetName, obj, textColumns) {
       }
     });
   }
-  range.setValues([rowValues]);
+  if (dateColumns && dateColumns.length > 0) {
+    dateColumns.forEach(function (colName) {
+      var idx = headers.indexOf(colName);
+      if (idx >= 0) {
+        sheet.getRange(targetRow, idx + 1).setNumberFormat('dd/mm/yyyy');
+      }
+    });
+  }
+  sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowValues]);
   return targetRow;
 }
 
-function updateObjectRow_(sheetName, rowNumber, obj, textColumns) {
+function updateObjectRow_(sheetName, rowNumber, obj, textColumns, dateColumns) {
   var sheet = getSheet_(sheetName);
   var headers = HEADERS[sheetName];
+  var dateColSet = {};
+  if (dateColumns && dateColumns.length > 0) {
+    dateColumns.forEach(function (colName) {
+      dateColSet[colName] = true;
+    });
+  }
+
   var rowValues = headers.map(function (h) {
-    return obj[h] === undefined || obj[h] === null ? '' : obj[h];
+    var val = obj[h] === undefined || obj[h] === null ? '' : obj[h];
+    if (dateColSet[h] && val !== '') {
+      var sheetDt = isoToSheetDate_(val);
+      if (sheetDt) return sheetDt;
+    }
+    return val;
   });
   if (textColumns && textColumns.length > 0) {
     textColumns.forEach(function (colName) {
       var idx = headers.indexOf(colName);
       if (idx >= 0) {
         sheet.getRange(rowNumber, idx + 1).setNumberFormat('@');
+      }
+    });
+  }
+  if (dateColumns && dateColumns.length > 0) {
+    dateColumns.forEach(function (colName) {
+      var idx = headers.indexOf(colName);
+      if (idx >= 0) {
+        sheet.getRange(rowNumber, idx + 1).setNumberFormat('dd/mm/yyyy');
       }
     });
   }

@@ -30,7 +30,8 @@ Login ke browser menggunakan akun Google pemilik aplikasi yang akan memegang Goo
    `https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit`
 
 > [!IMPORTANT]
-> Kolom `id_pegawai` pada sheet `pegawai` (kolom A) dan `penugasan` (kolom C) sudah diformat sebagai **Teks biasa (`@`)**. Jangan ubah format kolom tersebut agar NIP (18 digit) dan NIK (16 digit) tidak berubah menjadi notasi ilmiah (`E+`).
+> - Kolom `id_pegawai` pada sheet `pegawai` (kolom A) dan `penugasan` (kolom C) sudah diformat sebagai **Teks biasa (`@`)**. Jangan ubah format kolom tersebut agar NIP (18 digit) dan NIK (16 digit) tidak berubah menjadi notasi ilmiah (`E+`).
+> - Kolom `tanggal_terbit`, `tanggal_mulai`, dan `tanggal_selesai` pada sheet `surat_tugas` (kolom D, F, G) sudah diformat sebagai **`dd/mm/yyyy`** (contoh: `13/07/2026`).
 
 ## Langkah 3 — Buat Proyek Google Apps Script
 1. Buka `https://script.google.com` → **Proyek Baru** (beri nama mis. `Monitoring Surat Tugas API`).
@@ -57,7 +58,7 @@ Di Apps Script, buka **Setelan Proyek → Properti Skrip → Tambahkan properti 
 2. Setujui layar izin OAuth (*Lanjutkan → Izinkan*) untuk akses **Google Sheets** saja.
 3. Fungsi `setup()` akan:
    - Memastikan semua sheet dan header tersedia,
-   - Memastikan format teks `@` pada `id_pegawai` dan dropdown validasi data aktif.
+   - Memastikan format teks `@` pada `id_pegawai`, format tanggal **`dd/mm/yyyy`** pada kolom tanggal `surat_tugas`, dan dropdown validasi data aktif.
 
 ## Langkah 6 — Deploy sebagai Web App
 1. Klik **Terapkan → Deployment baru → Jenis: Aplikasi Web**.

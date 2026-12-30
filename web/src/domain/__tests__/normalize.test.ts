@@ -7,7 +7,14 @@ import {
   stripGelar,
   validateIdPegawai,
 } from '../normalize';
-import { parseTanggalIndonesia, formatRentangTanggal } from '../tanggal';
+import {
+  formatRentangTanggal,
+  formatTanggalDmy,
+  formatTanggalPanjang,
+  formatTanggalPendek,
+  parseTanggalDmy,
+  parseTanggalIndonesia,
+} from '../tanggal';
 
 describe('normalizeNomorSurat', () => {
   it('normalizes spaces around slash and dash and uppercases', () => {
@@ -50,7 +57,7 @@ describe('normalizePeran & stripGelar', () => {
   });
 });
 
-describe('parseTanggalIndonesia', () => {
+describe('parseTanggalIndonesia & dd/mm/yyyy helpers', () => {
   it('parses full and abbreviated Indonesian month names', () => {
     expect(parseTanggalIndonesia('16 Maret 2026')).toBe('2026-03-16');
     expect(parseTanggalIndonesia('26 Agu 2026')).toBe('2026-08-26');
@@ -61,8 +68,20 @@ describe('parseTanggalIndonesia', () => {
     expect(parseTanggalIndonesia('32 Maret 2026')).toBeNull();
   });
 
-  it('formats date ranges cleanly', () => {
-    expect(formatRentangTanggal('2026-03-16', '2026-03-31')).toBe('16–31 Mar 2026');
-    expect(formatRentangTanggal('2026-08-26', '2026-09-29')).toBe('26 Agu–29 Sep 2026');
+  it('formats dates and ranges as dd/mm/yyyy', () => {
+    expect(formatTanggalDmy('2026-03-16')).toBe('16/03/2026');
+    expect(formatTanggalPendek('2026-07-09')).toBe('09/07/2026');
+    expect(formatTanggalPanjang('2026-12-29')).toBe('29/12/2026');
+    expect(formatRentangTanggal('2026-03-16', '2026-03-16')).toBe('16/03/2026');
+    expect(formatRentangTanggal('2026-03-16', '2026-03-31')).toBe('16/03/2026 – 31/03/2026');
+    expect(formatRentangTanggal('2026-08-26', '2026-09-29')).toBe('26/08/2026 – 29/09/2026');
+  });
+
+  it('parses dd/mm/yyyy input strings safely', () => {
+    expect(parseTanggalDmy('16/03/2026')).toBe('2026-03-16');
+    expect(parseTanggalDmy('9/7/2026')).toBe('2026-07-09');
+    expect(parseTanggalDmy('26-08-2026')).toBe('2026-08-26');
+    expect(parseTanggalDmy('31/02/2026')).toBeNull();
+    expect(parseTanggalDmy('2026-03-16')).toBeNull();
   });
 });

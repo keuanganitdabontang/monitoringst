@@ -211,13 +211,18 @@ function buildDashboardResponse_(tahunParam) {
   return ContentService.createTextOutput(serialized).setMimeType(ContentService.MimeType.JSON);
 }
 
+var SURAT_DATE_COLS = ['tanggal_terbit', 'tanggal_mulai', 'tanggal_selesai'];
+
 function validateSuratPayload_(input) {
   if (!input || typeof input !== 'object') return 'Payload data tidak valid.';
   if (!String(input.nomor_surat || '').trim()) return 'Nomor surat wajib diisi.';
-  if (!isValidIsoDate_(input.tanggal_terbit)) return 'Tanggal terbit tidak valid (YYYY-MM-DD).';
+  input.tanggal_terbit = formatDateIso_(input.tanggal_terbit);
+  input.tanggal_mulai = formatDateIso_(input.tanggal_mulai);
+  input.tanggal_selesai = formatDateIso_(input.tanggal_selesai);
+  if (!isValidIsoDate_(input.tanggal_terbit)) return 'Tanggal terbit tidak valid (dd/mm/yyyy).';
   if (!String(input.perihal || '').trim()) return 'Perihal wajib diisi.';
   if (!isValidIsoDate_(input.tanggal_mulai) || !isValidIsoDate_(input.tanggal_selesai)) {
-    return 'Tanggal mulai/selesai tidak valid (YYYY-MM-DD).';
+    return 'Tanggal mulai/selesai tidak valid (dd/mm/yyyy).';
   }
   if (input.tanggal_selesai < input.tanggal_mulai) {
     return 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
@@ -375,7 +380,7 @@ function handleSaveSurat_(body) {
       created_at: existing.created_at || nowIso,
       updated_at: nowIso,
       deleted_at: '',
-    });
+    }, null, SURAT_DATE_COLS);
 
     replacePenugasanForSurat_(existing.id, input.personil, input.jumlah_hari);
     invalidateDashboardCache_();
@@ -401,7 +406,7 @@ function handleSaveSurat_(body) {
     created_at: nowIso,
     updated_at: nowIso,
     deleted_at: '',
-  });
+  }, null, SURAT_DATE_COLS);
 
   replacePenugasanForSurat_(newId, input.personil, input.jumlah_hari);
   invalidateDashboardCache_();
@@ -447,7 +452,7 @@ function handleUpdateSurat_(body) {
     created_at: target.created_at || nowIso,
     updated_at: nowIso,
     deleted_at: '',
-  });
+  }, null, SURAT_DATE_COLS);
 
   replacePenugasanForSurat_(id, input.personil, input.jumlah_hari);
   invalidateDashboardCache_();
@@ -467,7 +472,7 @@ function handleDeleteSurat_(suratId) {
   target.is_deleted = true;
   target.deleted_at = nowIso;
   target.updated_at = nowIso;
-  updateObjectRow_(SHEET_NAMES.SURAT, target._rowNumber, target);
+  updateObjectRow_(SHEET_NAMES.SURAT, target._rowNumber, target, null, SURAT_DATE_COLS);
 
   invalidateDashboardCache_();
   return okResponse_({ id: id });

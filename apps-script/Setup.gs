@@ -37,6 +37,11 @@ function setup() {
   shPeg.getRange(2, HEADERS.pegawai.indexOf('id_pegawai') + 1, 5000, 1).setNumberFormat('@');
   shPg.getRange(2, HEADERS.penugasan.indexOf('id_pegawai') + 1, 5000, 1).setNumberFormat('@');
 
+  // Format tanggal dd/mm/yyyy untuk kolom tanggal surat_tugas (baris 2..5000)
+  shSurat.getRange(2, HEADERS.surat_tugas.indexOf('tanggal_terbit') + 1, 5000, 1).setNumberFormat('dd/mm/yyyy');
+  shSurat.getRange(2, HEADERS.surat_tugas.indexOf('tanggal_mulai') + 1, 5000, 1).setNumberFormat('dd/mm/yyyy');
+  shSurat.getRange(2, HEADERS.surat_tugas.indexOf('tanggal_selesai') + 1, 5000, 1).setNumberFormat('dd/mm/yyyy');
+
   // Data validation dropdowns
   var buildListRule = function (values) {
     return SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build();

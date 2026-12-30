@@ -31,6 +31,7 @@ import type {
   SuratTugas,
 } from '../types/models';
 import { AddPegawaiModal } from './AddPegawaiModal';
+import { DateInput } from './DateInput';
 import { OverlapWarningModal } from './OverlapWarningModal';
 import { PegawaiCombobox } from './PegawaiCombobox';
 import { RevisionDiffModal } from './RevisionDiffModal';
@@ -394,11 +395,10 @@ export function SuratForm({
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Tanggal Terbit <span className="text-overlap-600">*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 id="input-tanggal-terbit"
                 value={tanggalTerbit}
-                onChange={(e) => setTanggalTerbit(e.target.value)}
+                onChange={setTanggalTerbit}
                 className={`input-field tabular-nums ${
                   !tanggalTerbit || warningFields.has('tanggal_terbit')
                     ? 'input-highlight-warning'
@@ -437,11 +437,10 @@ export function SuratForm({
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Tanggal Mulai <span className="text-overlap-600">*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 id="input-tanggal-mulai"
                 value={tanggalMulai}
-                onChange={(e) => setTanggalMulai(e.target.value)}
+                onChange={setTanggalMulai}
                 className={`input-field tabular-nums ${
                   !tanggalMulai ? 'input-highlight-warning' : ''
                 }`}
@@ -453,11 +452,10 @@ export function SuratForm({
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Tanggal Selesai <span className="text-overlap-600">*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 id="input-tanggal-selesai"
                 value={tanggalSelesai}
-                onChange={(e) => setTanggalSelesai(e.target.value)}
+                onChange={setTanggalSelesai}
                 className={`input-field tabular-nums ${
                   !tanggalSelesai ? 'input-highlight-warning' : ''
                 }`}

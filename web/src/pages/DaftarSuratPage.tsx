@@ -18,6 +18,7 @@ import {
   FileSpreadsheet,
   Search,
 } from 'lucide-react';
+import { DateInput } from '../components/DateInput';
 import { OverlapBadge } from '../components/OverlapBadge';
 import { useDashboard } from '../context/DashboardContext';
 import { formatRentangTanggal, formatTanggalPendek } from '../domain/tanggal';
@@ -271,20 +272,18 @@ export function DaftarSuratPage() {
           </div>
 
           <div className="flex items-center gap-1.5 md:col-span-4">
-            <input
-              type="date"
+            <DateInput
               value={tglMulai}
-              onChange={(e) => setTglMulai(e.target.value)}
+              onChange={setTglMulai}
               className="input-field text-xs tabular-nums"
-              title="Dari tanggal"
+              title="Dari tanggal (dd/mm/yyyy)"
             />
             <span className="text-xs text-slate-400">–</span>
-            <input
-              type="date"
+            <DateInput
               value={tglSelesai}
-              onChange={(e) => setTglSelesai(e.target.value)}
+              onChange={setTglSelesai}
               className="input-field text-xs tabular-nums"
-              title="Sampai tanggal"
+              title="Sampai tanggal (dd/mm/yyyy)"
             />
           </div>
         </div>

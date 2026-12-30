@@ -14,10 +14,11 @@ function onOpen() {
 function validasiData() {
   var ss = getSpreadsheet_();
   var nowIso = nowJakartaIso_();
+  var nowDisplay = Utilities.formatDate(new Date(), CONSTANTS.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
   var issues = [];
 
   var addIssue = function (level, sheetName, rowNum, colName, code, msg, val) {
-    issues.push([nowIso, level, sheetName, rowNum, colName, code, msg, String(val || '')]);
+    issues.push([nowDisplay, level, sheetName, rowNum, colName, code, msg, String(val || '')]);
   };
 
   var highlight = function (sheet, rowNum, colIdx, color) {
@@ -108,8 +109,25 @@ function validasiData() {
       dirty = true;
     }
 
+    var tglTerbit = formatDateIso_(s.tanggal_terbit);
+    var tglMulai = formatDateIso_(s.tanggal_mulai);
+    var tglSelesai = formatDateIso_(s.tanggal_selesai);
+
+    if (isValidIsoDate_(tglTerbit) && Object.prototype.toString.call(s.tanggal_terbit) !== '[object Date]') {
+      s.tanggal_terbit = tglTerbit;
+      dirty = true;
+    }
+    if (isValidIsoDate_(tglMulai) && Object.prototype.toString.call(s.tanggal_mulai) !== '[object Date]') {
+      s.tanggal_mulai = tglMulai;
+      dirty = true;
+    }
+    if (isValidIsoDate_(tglSelesai) && Object.prototype.toString.call(s.tanggal_selesai) !== '[object Date]') {
+      s.tanggal_selesai = tglSelesai;
+      dirty = true;
+    }
+
     if (dirty) {
-      updateObjectRow_(SHEET_NAMES.SURAT, rowNum, s);
+      updateObjectRow_(SHEET_NAMES.SURAT, rowNum, s, null, ['tanggal_terbit', 'tanggal_mulai', 'tanggal_selesai']);
     }
 
     var isDel = toBool_(s.is_deleted);
@@ -125,26 +143,23 @@ function validasiData() {
       }
     }
 
-    var tglTerbit = formatDateIso_(s.tanggal_terbit);
-    var tglMulai = formatDateIso_(s.tanggal_mulai);
-    var tglSelesai = formatDateIso_(s.tanggal_selesai);
     var satuan = String(s.satuan_hari || '').trim().toLowerCase();
     var jmlHari = Number(s.jumlah_hari || 0);
 
     if (!isValidIsoDate_(tglTerbit)) {
-      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_terbit', 'INVALID_DATE', 'Tanggal terbit tidak valid.', s.tanggal_terbit);
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_terbit', 'INVALID_DATE', 'Tanggal terbit tidak valid (gunakan dd/mm/yyyy).', s.tanggal_terbit);
       highlight(shSurat, rowNum, hSurat.indexOf('tanggal_terbit'), COLOR_ERR);
     }
     if (!isValidIsoDate_(tglMulai)) {
-      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_mulai', 'INVALID_DATE', 'Tanggal mulai tidak valid.', s.tanggal_mulai);
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_mulai', 'INVALID_DATE', 'Tanggal mulai tidak valid (gunakan dd/mm/yyyy).', s.tanggal_mulai);
       highlight(shSurat, rowNum, hSurat.indexOf('tanggal_mulai'), COLOR_ERR);
     }
     if (!isValidIsoDate_(tglSelesai)) {
-      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'INVALID_DATE', 'Tanggal selesai tidak valid.', s.tanggal_selesai);
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'INVALID_DATE', 'Tanggal selesai tidak valid (gunakan dd/mm/yyyy).', s.tanggal_selesai);
       highlight(shSurat, rowNum, hSurat.indexOf('tanggal_selesai'), COLOR_ERR);
     }
     if (isValidIsoDate_(tglMulai) && isValidIsoDate_(tglSelesai) && tglSelesai < tglMulai) {
-      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'DATE_ORDER', 'tanggal_selesai lebih awal dari tanggal_mulai.', tglMulai + ' > ' + tglSelesai);
+      addIssue('ERROR', SHEET_NAMES.SURAT, rowNum, 'tanggal_selesai', 'DATE_ORDER', 'tanggal_selesai lebih awal dari tanggal_mulai.', formatDateDmy_(tglMulai) + ' > ' + formatDateDmy_(tglSelesai));
       highlight(shSurat, rowNum, hSurat.indexOf('tanggal_selesai'), COLOR_ERR);
     }
     if (satuan !== 'kerja' && satuan !== 'kalender') {

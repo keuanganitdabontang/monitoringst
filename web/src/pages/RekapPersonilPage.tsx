@@ -9,6 +9,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpDown, Download, FileSpreadsheet, Search } from 'lucide-react';
+import { DateInput } from '../components/DateInput';
 import { OverlapBadge } from '../components/OverlapBadge';
 import { useDashboard } from '../context/DashboardContext';
 import { computeRekapPersonil, type PeriodeFilter, type RekapPersonilRow } from '../domain/rekap';
@@ -231,17 +232,15 @@ export function RekapPersonilPage() {
 
           {selectedTahun === 'CUSTOM' && (
             <div className="flex items-center gap-1.5 md:col-span-3">
-              <input
-                type="date"
+              <DateInput
                 value={customMulai}
-                onChange={(e) => setCustomMulai(e.target.value)}
+                onChange={setCustomMulai}
                 className="input-field text-xs tabular-nums"
               />
               <span className="text-xs text-slate-400">–</span>
-              <input
-                type="date"
+              <DateInput
                 value={customSelesai}
-                onChange={(e) => setCustomSelesai(e.target.value)}
+                onChange={setCustomSelesai}
                 className="input-field text-xs tabular-nums"
               />
             </div>

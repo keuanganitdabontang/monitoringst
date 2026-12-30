@@ -142,34 +142,39 @@ export function todayJakartaIso(): string {
   }
 }
 
-export function formatTanggalPendek(iso: string): string {
+export function formatTanggalDmy(iso: string): string {
   if (!isValidIsoDate(iso)) return iso || '-';
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${d} ${NAMA_BULAN_PENDEK[m - 1]} ${y}`;
+  const [y, m, d] = iso.split('-');
+  return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+}
+
+export function parseTanggalDmy(raw: string): string | null {
+  const cleaned = raw.trim();
+  const m = cleaned.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return isValidIsoDate(iso) ? iso : null;
+}
+
+export function formatTanggalPendek(iso: string): string {
+  return formatTanggalDmy(iso);
 }
 
 export function formatTanggalPanjang(iso: string): string {
-  if (!isValidIsoDate(iso)) return iso || '-';
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${d} ${NAMA_BULAN_PANJANG[m - 1]} ${y}`;
+  return formatTanggalDmy(iso);
 }
 
 export function formatRentangTanggal(mulai: string, selesai: string): string {
   if (!isValidIsoDate(mulai) || !isValidIsoDate(selesai)) {
     return `${mulai || '?'} – ${selesai || '?'}`;
   }
-  const [ym, mm, dm] = mulai.split('-').map(Number);
-  const [ys, ms, ds] = selesai.split('-').map(Number);
-  if (ym === ys && mm === ms && dm === ds) {
-    return `${dm} ${NAMA_BULAN_PENDEK[mm - 1]} ${ym}`;
+  if (mulai === selesai) {
+    return formatTanggalDmy(mulai);
   }
-  if (ym === ys && mm === ms) {
-    return `${dm}–${ds} ${NAMA_BULAN_PENDEK[mm - 1]} ${ym}`;
-  }
-  if (ym === ys) {
-    return `${dm} ${NAMA_BULAN_PENDEK[mm - 1]}–${ds} ${NAMA_BULAN_PENDEK[ms - 1]} ${ym}`;
-  }
-  return `${dm} ${NAMA_BULAN_PENDEK[mm - 1]} ${ym}–${ds} ${NAMA_BULAN_PENDEK[ms - 1]} ${ys}`;
+  return `${formatTanggalDmy(mulai)} – ${formatTanggalDmy(selesai)}`;
 }
 
 export function formatDateTimeJakarta(isoDateTime: string): string {
@@ -177,14 +182,17 @@ export function formatDateTimeJakarta(isoDateTime: string): string {
   const dt = new Date(isoDateTime);
   if (Number.isNaN(dt.getTime())) return isoDateTime;
   try {
-    return new Intl.DateTimeFormat('id-ID', {
+    return new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Jakarta',
       day: '2-digit',
-      month: 'short',
+      month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-    }).format(dt);
+      hour12: false,
+    })
+      .format(dt)
+      .replace(',', '');
   } catch {
     return isoDateTime;
   }

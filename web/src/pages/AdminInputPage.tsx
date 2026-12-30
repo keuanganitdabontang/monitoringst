@@ -7,10 +7,12 @@ import {
   GitBranch,
   Loader2,
   RotateCcw,
+  ScanText,
   Sparkles,
   X,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { PdfDiagnosticPanel } from '../components/PdfDiagnosticPanel';
 import { PdfPreview } from '../components/PdfPreview';
 import { SuratForm, type SuratFormInitialValue } from '../components/SuratForm';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +20,7 @@ import { useDashboard } from '../context/DashboardContext';
 import { todayJakartaIso } from '../domain/tanggal';
 import { buildDemoPdfFile, DEMO_PDF_LIST, type DemoPdfSpec } from '../parser/demoPdfGenerator';
 import { extractPdfFile, type PdfExtractionResult } from '../parser/extractPdf';
+import type { OcrProgressInfo } from '../parser/ocrPdf';
 import type { ParseWarning } from '../parser/types';
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
@@ -55,6 +58,9 @@ export function AdminInputPage() {
   const [pdfResult, setPdfResult] = useState<PdfExtractionResult | null>(null);
   const [pdfFileName, setPdfFileName] = useState('');
   const [formKey, setFormKey] = useState(0);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgressInfo | null>(null);
+  const [ocrError, setOcrError] = useState('');
 
   useEffect(() => {
     if (revisiId) {
@@ -118,6 +124,8 @@ export function AdminInputPage() {
 
   const processFile = async (file: File) => {
     setExtractError('');
+    setOcrError('');
+    setOcrProgress(null);
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
       setExtractError('Hanya file PDF (.pdf) yang diperbolehkan.');
       return;
@@ -148,10 +156,43 @@ export function AdminInputPage() {
     await processFile(file);
   };
 
+  const handleRunOcr = async () => {
+    if (!pdfResult || ocrRunning) return;
+    setOcrError('');
+    setOcrRunning(true);
+    setOcrProgress({
+      page: 1,
+      totalPages: Math.max(1, Math.min(pdfResult.pageCount, 5)),
+      status: 'Memuat modul OCR di browser...',
+      progress: 0,
+    });
+    try {
+      const { runBrowserOcrOnPdf } = await import('../parser/ocrPdf');
+      const ocrRes = await runBrowserOcrOnPdf(
+        pdfResult.arrayBuffer,
+        pdfResult.pageCount,
+        (info) => setOcrProgress(info)
+      );
+      setPdfResult(ocrRes);
+      setFormKey((k) => k + 1);
+    } catch (err) {
+      setOcrError(
+        err instanceof Error
+          ? `OCR gagal dijalankan: ${err.message}. Silakan lanjutkan input manual.`
+          : 'OCR gagal dijalankan. Silakan lanjutkan input manual.'
+      );
+    } finally {
+      setOcrRunning(false);
+    }
+  };
+
   const clearPdf = () => {
     setPdfResult(null);
     setPdfFileName('');
     setExtractError('');
+    setOcrError('');
+    setOcrProgress(null);
+    setOcrRunning(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -337,12 +378,22 @@ export function AdminInputPage() {
           {pdfResult && pdfInitial && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-navy-900">File aktif:</span>
                   <span className="font-mono text-slate-600">{pdfFileName}</span>
-                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                      pdfResult.parsed.rawTextEmpty
+                        ? 'bg-amber-50 text-amber-800'
+                        : pdfResult.extractionSource === 'ocr'
+                        ? 'bg-sky-50 text-sky-800'
+                        : 'bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
                     {pdfResult.parsed.rawTextEmpty
                       ? '0 item teks (Scan)'
+                      : pdfResult.extractionSource === 'ocr'
+                      ? `OCR Beta · ${pdfResult.parsed.personil.length} personil`
                       : `${pdfResult.parsed.personil.length} personil terdeteksi`}
                   </span>
                 </div>
@@ -355,6 +406,69 @@ export function AdminInputPage() {
                   Ganti PDF
                 </button>
               </div>
+
+              {(pdfResult.parsed.rawTextEmpty ||
+                (pdfResult.extractionSource === 'pdf-text' && pdfResult.items.length < 10)) && (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 text-xs text-sky-950">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 font-bold text-navy-900">
+                        <ScanText className="h-4 w-4 text-maritime-600" />
+                        <span>PDF terdeteksi sebagai hasil scan / minim teks digital</span>
+                      </div>
+                      <p className="text-slate-600">
+                        Anda dapat langsung mengisi form secara manual sambil melihat pratinjau, atau
+                        mencoba OCR lokal di browser (Beta, ±5–15 detik/halaman, tanpa mengirim file
+                        ke server).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRunOcr}
+                      disabled={ocrRunning}
+                      className="btn-secondary shrink-0 border-sky-300 bg-white text-navy-900 hover:bg-sky-50 disabled:opacity-60"
+                    >
+                      {ocrRunning ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin text-maritime-600" />
+                          <span>Memproses OCR...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ScanText className="h-4 w-4 text-maritime-600" />
+                          <span>Coba OCR di Browser (Beta)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {ocrRunning && ocrProgress && (
+                    <div className="mt-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-medium text-sky-900">
+                        <span>
+                          Hal. {ocrProgress.page}/{ocrProgress.totalPages}: {ocrProgress.status}
+                        </span>
+                        <span className="tabular-nums">
+                          {Math.round(ocrProgress.progress * 100)}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-sky-200/80">
+                        <div
+                          className="h-full bg-maritime-600 transition-all duration-200"
+                          style={{ width: `${Math.round(ocrProgress.progress * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {ocrError && (
+                    <div className="mt-3 flex items-start gap-2 rounded-lg border border-overlap-200 bg-overlap-50 px-3 py-2 text-xs text-overlap-700">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-overlap-600" />
+                      <span>{ocrError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
                 <div className="h-[520px] lg:sticky lg:top-6 lg:col-span-5 lg:h-[calc(100vh-7rem)]">
@@ -374,6 +488,8 @@ export function AdminInputPage() {
                   />
                 </div>
               </div>
+
+              <PdfDiagnosticPanel fileName={pdfFileName} result={pdfResult} />
             </div>
           )}
         </div>

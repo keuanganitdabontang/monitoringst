@@ -47,9 +47,31 @@ function formatDateIso_(val) {
   }
   var s = String(val).trim();
   if (isValidIsoDate_(s)) return s;
+  var dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    var dd = ('0' + dmy[1]).slice(-2);
+    var mm = ('0' + dmy[2]).slice(-2);
+    var isoDmy = dmy[3] + '-' + mm + '-' + dd;
+    if (isValidIsoDate_(isoDmy)) return isoDmy;
+  }
   var m = s.match(/^(\d{4}-\d{2}-\d{2})T/);
   if (m && isValidIsoDate_(m[1])) return m[1];
   return s;
+}
+
+function isoToSheetDate_(iso) {
+  var normalized = formatDateIso_(iso);
+  if (!isValidIsoDate_(normalized)) return null;
+  var p = normalized.split('-');
+  // 05:00 UTC = 12:00 WIB (aman dari pergeseran tanggal antar zona waktu)
+  return new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 5, 0, 0));
+}
+
+function formatDateDmy_(val) {
+  var iso = formatDateIso_(val);
+  if (!isValidIsoDate_(iso)) return String(val || '');
+  var p = iso.split('-');
+  return p[2] + '/' + p[1] + '/' + p[0];
 }
 
 function nowJakartaIso_() {

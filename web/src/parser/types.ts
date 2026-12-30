@@ -41,3 +41,11 @@ export interface ParsedSurat {
   peringatan: ParseWarning[];
   rawTextEmpty: boolean;
 }
+
+export interface ParseSuratOptions {
+  yTolerance?: number;
+  isOcr?: boolean;
+}
+
+export type PdfExtractionSource = 'pdf-text' | 'ocr';
+

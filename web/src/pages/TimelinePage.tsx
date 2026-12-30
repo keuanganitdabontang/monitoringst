@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useDashboard } from '../context/DashboardContext';
 import {
+  formatTanggalPendek,
   getMonthDaysIso,
   isWeekendIso,
   isoToUtcDay,
@@ -336,7 +337,7 @@ export function TimelinePage() {
                             ? 'bg-weekend-col text-slate-400'
                             : 'text-slate-600'
                         }`}
-                        title={`${NAMA_HARI_PENDEK[dow]}, ${iso}`}
+                        title={`${NAMA_HARI_PENDEK[dow]}, ${formatTanggalPendek(iso)}`}
                       >
                         <div>{NAMA_HARI_PENDEK[dow].slice(0, 1)}</div>
                         <div>{Number(iso.slice(8, 10))}</div>
@@ -376,9 +377,10 @@ export function TimelinePage() {
 
                       {row.cells.map((cell, idx) => {
                         const iso = days[idx];
+                        const dmy = formatTanggalPendek(iso);
                         const isToday = iso === todayIso;
                         if (cell.isOverlap) {
-                          const title = `${iso} · TUMPANG TINDIH (${cell.activeSurats.length} surat):\n${cell.activeSurats
+                          const title = `${dmy} · TUMPANG TINDIH (${cell.activeSurats.length} surat):\n${cell.activeSurats
                             .map((s) => `• ${s.nomor_surat} (${s.satuan_hari}) — ${s.perihal.replace(/\n/g, ' ')}`)
                             .join('\n')}`;
                           return (
@@ -403,7 +405,7 @@ export function TimelinePage() {
                               className={`cursor-pointer border-r border-slate-100 p-0 transition-opacity hover:opacity-80 ${
                                 isKal ? 'bg-maritime-600' : 'bg-navy-800'
                               }`}
-                              title={`${iso} · ${s.nomor_surat} (${s.satuan_hari})\n${s.perihal.replace(/\n/g, ' ')}`}
+                              title={`${dmy} · ${s.nomor_surat} (${s.satuan_hari})\n${s.perihal.replace(/\n/g, ' ')}`}
                             >
                               <div className="h-7 w-full" />
                             </td>
@@ -416,7 +418,7 @@ export function TimelinePage() {
                             <td
                               key={iso}
                               className="border-r border-slate-200 bg-sky-100 bg-weekend-hatch p-0"
-                              title={`${iso} (Akhir Pekan) · Nonaktif pada surat hari kerja ${s.nomor_surat}`}
+                              title={`${dmy} (Akhir Pekan) · Nonaktif pada surat hari kerja ${s.nomor_surat}`}
                             >
                               <div className="h-7 w-full" />
                             </td>

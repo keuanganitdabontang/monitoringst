@@ -1,0 +1,33 @@
+name: Deploy Apps Script (Opsional)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps-script/**'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Nonaktif otomatis kecuali GitHub Secret CLASPRC_JSON telah diisi pemilik
+    if: ${{ secrets.CLASPRC_JSON != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install clasp
+        run: npm install -g @google/clasp
+      - name: Configure clasp credentials
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          CLASP_SCRIPT_ID: ${{ secrets.CLASP_SCRIPT_ID }}
+        run: |
+          echo "$CLASPRC_JSON" > ~/.clasprc.json
+          cat <<EOF > apps-script/.clasp.json
+          {"scriptId":"${CLASP_SCRIPT_ID}","rootDir":"."}
+          EOF
+      - name: Push ke Google Apps Script
+        working-directory: apps-script
+        run: clasp push --force

@@ -1,5 +1,5 @@
 import { parseSuratItems } from './parseSuratItems';
-import type { ParsedSurat, PdfTextItem } from './types';
+import type { ParsedSurat, PdfExtractionSource, PdfTextItem } from './types';
 
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
 
@@ -20,6 +20,7 @@ export interface PdfExtractionResult {
   items: PdfTextItem[];
   pageCount: number;
   arrayBuffer: ArrayBuffer;
+  extractionSource: PdfExtractionSource;
 }
 
 /**
@@ -59,6 +60,7 @@ export async function extractPdfFile(file: File): Promise<PdfExtractionResult> {
     items,
     pageCount: doc.numPages,
     arrayBuffer,
+    extractionSource: 'pdf-text',
   };
 }
 
@@ -90,4 +92,36 @@ export async function renderPdfPageToCanvas(
   await page.render({ canvasContext: ctx, viewport }).promise;
 
   return { width: viewport.width, height: viewport.height };
+}
+
+/**
+ * Render satu halaman PDF ke canvas baru untuk kebutuhan OCR lokal di browser.
+ */
+export async function renderPdfPageToOffscreenCanvas(
+  arrayBuffer: ArrayBuffer,
+  pageNum: number,
+  scale = 2.0
+): Promise<{ canvas: HTMLCanvasElement; pdfWidth: number; pdfHeight: number; scale: number }> {
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data: arrayBuffer.slice(0) }).promise;
+  const clampedPage = Math.max(1, Math.min(pageNum, doc.numPages));
+  const page = await doc.getPage(clampedPage);
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context tidak tersedia untuk OCR.');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+
+  return {
+    canvas,
+    pdfWidth: viewport.width / scale,
+    pdfHeight: viewport.height / scale,
+    scale,
+  };
 }
