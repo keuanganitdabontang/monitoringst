@@ -2,11 +2,11 @@
  * Api.gs — Endpoint Google Apps Script Web App (PRD §7.2 & §7.3).
  *
  * GET:
- *   ?action=getDashboardData[&tahun=2026|all]   (Publik)
+ *   ?action=getDashboardData[&tahun=2026|all][&fresh=1]   (Publik)
  *   Catatan: file PDF surat tugas hanya dibaca di browser (pdf.js) dan tidak disimpan ke Google Drive.
  *
  * POST (Content-Type: text/plain berisi JSON agar tanpa CORS preflight):
- *   login, getSuratAdmin, saveSurat, updateSurat, deleteSurat, addPegawai
+ *   login, getSuratAdmin, syncMasterPegawai, saveSurat, updateSurat, deleteSurat, addPegawai, addPegawaiBulk
  */
 
 function doGet(e) {
@@ -17,7 +17,9 @@ function doGet(e) {
       return errResponse_('UNKNOWN_ACTION', 'Action GET tidak dikenal: ' + action);
     }
     var tahunParam = params.tahun ? String(params.tahun).trim().toLowerCase() : '';
-    return buildDashboardResponse_(tahunParam);
+    var freshRaw = String(params.fresh || '').trim().toLowerCase();
+    var forceFresh = freshRaw === '1' || freshRaw === 'true';
+    return buildDashboardResponse_(tahunParam, forceFresh);
   } catch (err) {
     return errResponse_('SERVER_ERROR', err.message || String(err));
   }
@@ -41,6 +43,9 @@ function doPost(e) {
     if (action === 'getSuratAdmin') {
       return handleGetSuratAdmin_(body.id);
     }
+    if (action === 'syncMasterPegawai') {
+      return handleSyncMasterPegawai_();
+    }
 
     // Gunakan LockService untuk seluruh operasi tulis
     var lock = LockService.getScriptLock();
@@ -61,6 +66,9 @@ function doPost(e) {
       }
       if (action === 'addPegawai') {
         return handleAddPegawai_(body);
+      }
+      if (action === 'addPegawaiBulk') {
+        return handleAddPegawaiBulk_(body);
       }
       return errResponse_('UNKNOWN_ACTION', 'Action POST tidak dikenal: ' + action);
     } finally {
@@ -97,14 +105,16 @@ function buildMaskMap_(pegawaiRows, penugasanRows, enabled) {
   return map;
 }
 
-function buildDashboardResponse_(tahunParam) {
+function buildDashboardResponse_(tahunParam, forceFresh) {
   var currentYear = Number(Utilities.formatDate(new Date(), CONSTANTS.TIMEZONE, 'yyyy'));
   var masked = isMaskIdentitasPublic_();
   var cacheKey = 'DASH_' + (tahunParam || 'default_' + currentYear) + '_m' + (masked ? '1' : '0');
 
-  var cached = getCachedJson_(cacheKey);
-  if (cached) {
-    return ContentService.createTextOutput(cached).setMimeType(ContentService.MimeType.JSON);
+  if (!forceFresh) {
+    var cached = getCachedJson_(cacheKey);
+    if (cached) {
+      return ContentService.createTextOutput(cached).setMimeType(ContentService.MimeType.JSON);
+    }
   }
 
   var allSurats = readSheetObjects_(SHEET_NAMES.SURAT).filter(function (s) {
@@ -513,4 +523,149 @@ function handleAddPegawai_(body) {
   appendObjectRow_(SHEET_NAMES.PEGAWAI, record, ['id_pegawai']);
   invalidateDashboardCache_();
   return okResponse_(record);
+}
+
+function detectPegawaiAnomalies_(allPegawai) {
+  var anomalies = [];
+  var counts = {};
+  var i;
+  for (i = 0; i < allPegawai.length; i += 1) {
+    var rawId = String(allPegawai[i].id_pegawai || '').trim();
+    if (rawId) {
+      counts[rawId] = (counts[rawId] || 0) + 1;
+    }
+  }
+
+  for (i = 0; i < allPegawai.length; i += 1) {
+    var pg = allPegawai[i];
+    var rowNum = Number(pg._rowNumber || i + 2);
+    var id = String(pg.id_pegawai || '').trim();
+    var nama = String(pg.nama || '').trim();
+    var namaLengkap = String(pg.nama_lengkap || '').trim();
+    var displayNama = namaLengkap || nama || '(Tanpa nama)';
+
+    if (!id || !validateIdPegawai_(id)) {
+      anomalies.push({
+        row: rowNum,
+        id_pegawai: id,
+        nama: displayNama,
+        jenis: 'INVALID_ID',
+        message: 'Baris ' + rowNum + ': NIP/NIK tidak valid ("' + (id || 'kosong') + '", wajib 16 atau 18 digit).',
+      });
+    } else if (counts[id] > 1) {
+      anomalies.push({
+        row: rowNum,
+        id_pegawai: id,
+        nama: displayNama,
+        jenis: 'DUPLICATE_ID',
+        message: 'Baris ' + rowNum + ': NIP/NIK ' + id + ' duplikat (' + counts[id] + ' baris).',
+      });
+    }
+
+    if (!nama || !namaLengkap) {
+      anomalies.push({
+        row: rowNum,
+        id_pegawai: id,
+        nama: displayNama,
+        jenis: 'MISSING_NAME',
+        message: 'Baris ' + rowNum + ': Kolom nama atau nama_lengkap belum diisi.',
+      });
+    }
+  }
+  return anomalies;
+}
+
+function handleSyncMasterPegawai_() {
+  invalidateDashboardCache_();
+  var allPegawai = readSheetObjects_(SHEET_NAMES.PEGAWAI);
+  var allRefUnit = readSheetObjects_(SHEET_NAMES.REF_UNIT);
+  var aktifCount = 0;
+  for (var i = 0; i < allPegawai.length; i += 1) {
+    var isAktif = allPegawai[i].aktif === '' ? true : toBool_(allPegawai[i].aktif);
+    if (isAktif) aktifCount += 1;
+  }
+
+  return okResponse_({
+    total_pegawai: allPegawai.length,
+    aktif_pegawai: aktifCount,
+    total_unit: allRefUnit.length,
+    anomalies: detectPegawaiAnomalies_(allPegawai),
+    synced_at: nowJakartaIso_(),
+    server_cache_cleared: true,
+  });
+}
+
+function handleAddPegawaiBulk_(body) {
+  var records = body && body.records;
+  if (!Array.isArray(records) || records.length === 0) {
+    return errResponse_('VALIDATION_ERROR', 'Daftar pegawai (records) wajib berupa array tidak kosong.');
+  }
+  if (records.length > 100) {
+    return errResponse_('VALIDATION_ERROR', 'Maksimal 100 pegawai per sekali simpan massal.');
+  }
+
+  var existingRows = readSheetObjects_(SHEET_NAMES.PEGAWAI);
+  var existingSet = {};
+  for (var i = 0; i < existingRows.length; i += 1) {
+    var exId = String(existingRows[i].id_pegawai || '').trim();
+    if (exId) existingSet[exId] = true;
+  }
+
+  var added = [];
+  var skipped = [];
+  var errors = [];
+  var nowIso = nowJakartaIso_();
+
+  for (var j = 0; j < records.length; j += 1) {
+    var raw = records[j] || {};
+    var idPegawai = String(raw.id_pegawai || '').trim();
+    var nama = String(raw.nama || '').trim();
+    var namaLengkap = String(raw.nama_lengkap || '').trim();
+
+    if (!validateIdPegawai_(idPegawai)) {
+      errors.push({
+        id_pegawai: idPegawai,
+        message: 'NIP wajib 18 digit atau NIK wajib 16 digit angka.',
+      });
+      continue;
+    }
+    if (!nama || !namaLengkap) {
+      errors.push({
+        id_pegawai: idPegawai,
+        message: 'Nama dan nama lengkap wajib diisi.',
+      });
+      continue;
+    }
+    if (existingSet[idPegawai]) {
+      skipped.push(idPegawai);
+      continue;
+    }
+
+    var jenisId = String(raw.jenis_id || '').trim() || detectJenisId_(idPegawai) || 'NIP';
+    var record = {
+      id_pegawai: idPegawai,
+      jenis_id: jenisId,
+      nama: nama,
+      nama_lengkap: namaLengkap,
+      jabatan: String(raw.jabatan || '').trim(),
+      unit: String(raw.unit || '').trim(),
+      aktif: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    appendObjectRow_(SHEET_NAMES.PEGAWAI, record, ['id_pegawai']);
+    existingSet[idPegawai] = true;
+    added.push(record);
+  }
+
+  if (added.length > 0) {
+    invalidateDashboardCache_();
+  }
+
+  return okResponse_({
+    added: added,
+    skipped: skipped,
+    errors: errors,
+  });
 }

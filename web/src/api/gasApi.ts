@@ -1,5 +1,7 @@
 import type {
+  AddPegawaiInput,
   ApiResponse,
+  BulkAddPegawaiResult,
   DashboardCompactPayload,
   JenisId,
   LoginResult,
@@ -7,6 +9,7 @@ import type {
   SaveSuratResult,
   SuratInputPayload,
   SuratTugasAdmin,
+  SyncMasterPegawaiServerResult,
 } from '../types/models';
 
 async function postGas<T>(apiUrl: string, body: Record<string, unknown>): Promise<ApiResponse<T>> {
@@ -31,9 +34,16 @@ async function postGas<T>(apiUrl: string, body: Record<string, unknown>): Promis
 export function createGasApi(apiUrl: string) {
   const baseUrl = apiUrl.trim();
   return {
-    async getDashboardCompact(tahun?: number): Promise<ApiResponse<DashboardCompactPayload>> {
+    async getDashboardCompact(
+      tahun?: number,
+      forceFresh = false
+    ): Promise<ApiResponse<DashboardCompactPayload>> {
       const qs = new URLSearchParams({ action: 'getDashboardData' });
       if (tahun) qs.set('tahun', String(tahun));
+      if (forceFresh) {
+        qs.set('fresh', '1');
+        qs.set('_ts', String(Date.now()));
+      }
       const res = await fetch(`${baseUrl}?${qs.toString()}`, { method: 'GET' });
       if (!res.ok) {
         return {
@@ -53,6 +63,13 @@ export function createGasApi(apiUrl: string) {
 
     async getSuratAdmin(token: string, suratId: string): Promise<ApiResponse<SuratTugasAdmin>> {
       return postGas<SuratTugasAdmin>(baseUrl, { action: 'getSuratAdmin', token, id: suratId });
+    },
+
+    async syncMasterPegawai(token: string): Promise<ApiResponse<SyncMasterPegawaiServerResult>> {
+      return postGas<SyncMasterPegawaiServerResult>(baseUrl, {
+        action: 'syncMasterPegawai',
+        token,
+      });
     },
 
     async saveSurat(
@@ -85,6 +102,17 @@ export function createGasApi(apiUrl: string) {
       }
     ): Promise<ApiResponse<Pegawai>> {
       return postGas<Pegawai>(baseUrl, { action: 'addPegawai', token, ...payload });
+    },
+
+    async addPegawaiBulk(
+      token: string,
+      records: AddPegawaiInput[]
+    ): Promise<ApiResponse<BulkAddPegawaiResult>> {
+      return postGas<BulkAddPegawaiResult>(baseUrl, {
+        action: 'addPegawaiBulk',
+        token,
+        records,
+      });
     },
   };
 }

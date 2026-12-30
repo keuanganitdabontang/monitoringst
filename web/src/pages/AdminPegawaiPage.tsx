@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Search, UserPlus } from 'lucide-react';
 import { AddPegawaiModal } from '../components/AddPegawaiModal';
+import {
+  SyncMasterPegawaiBanner,
+  SyncMasterPegawaiButton,
+} from '../components/SyncMasterPegawaiButton';
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../context/DashboardContext';
 
@@ -47,16 +51,21 @@ export function AdminPegawaiPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          id="btn-open-add-pegawai"
-          onClick={() => setModalOpen(true)}
-          className="btn-primary py-2 text-xs"
-        >
-          <UserPlus className="h-4 w-4" />
-          Tambah Pegawai
-        </button>
+        <div className="flex flex-wrap items-start gap-2.5">
+          <SyncMasterPegawaiButton variant="full" />
+          <button
+            type="button"
+            id="btn-open-add-pegawai"
+            onClick={() => setModalOpen(true)}
+            className="btn-primary py-2 text-xs"
+          >
+            <UserPlus className="h-4 w-4" />
+            Tambah Pegawai
+          </button>
+        </div>
       </div>
+
+      <SyncMasterPegawaiBanner />
 
       <div className="card flex flex-wrap items-center gap-3 p-4">
         <div className="relative min-w-[220px] flex-1">

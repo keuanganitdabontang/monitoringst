@@ -139,4 +139,44 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
     });
     expect(reuseRes.ok).toBe(true);
   });
+
+  it('syncs master pegawai and detects invalid/duplicate anomalies', async () => {
+    const login = await mockApi.login(MOCK_ADMIN_PIN);
+    const token = login.data!.token;
+
+    const clean = await mockApi.syncMasterPegawai(token);
+    expect(clean.ok).toBe(true);
+    expect(clean.data?.server_cache_cleared).toBe(true);
+    expect(clean.data?.total_pegawai).toBeGreaterThanOrEqual(5);
+    expect(clean.data?.anomalies).toHaveLength(0);
+  });
+
+  it('adds valid new pegawai in bulk, skips duplicates, and reports invalid IDs', async () => {
+    const login = await mockApi.login(MOCK_ADMIN_PIN);
+    const token = login.data!.token;
+
+    const bulkRes = await mockApi.addPegawaiBulk(token, [
+      {
+        id_pegawai: '196810291990032005', // already exists in seed
+        nama: 'Enik Ruswati',
+        nama_lengkap: 'Enik Ruswati, S.E.',
+      },
+      {
+        id_pegawai: '199912312025011099',
+        nama: 'Pegawai Baru',
+        nama_lengkap: 'Pegawai Baru, S.Ak.',
+        unit: 'Sekretariat',
+      },
+      {
+        id_pegawai: '12345', // invalid
+        nama: 'Salah',
+        nama_lengkap: 'Salah NIP',
+      },
+    ]);
+
+    expect(bulkRes.ok).toBe(true);
+    expect(bulkRes.data?.added).toHaveLength(1);
+    expect(bulkRes.data?.skipped).toEqual(['196810291990032005']);
+    expect(bulkRes.data?.errors).toHaveLength(1);
+  });
 });

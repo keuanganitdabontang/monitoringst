@@ -1,16 +1,20 @@
 import { detectJenisId, normalizeNomorSurat, validateIdPegawai } from '../domain/normalize';
 import { isValidIsoDate } from '../domain/tanggal';
 import type {
+  AddPegawaiInput,
   ApiResponse,
+  BulkAddPegawaiResult,
   DashboardCompactPayload,
   DashboardData,
   JenisId,
   LoginResult,
   Pegawai,
+  PegawaiSyncAnomaly,
   Penugasan,
   SaveSuratResult,
   SuratInputPayload,
   SuratTugasAdmin,
+  SyncMasterPegawaiServerResult,
 } from '../types/models';
 import { encodeDashboardCompact } from './codec';
 import { createInitialMockDb, type MockDb, type MockSuratRecord } from './mockSeed';
@@ -188,7 +192,11 @@ function validateSuratInput(input: SuratInputPayload): string | null {
 }
 
 export const mockApi = {
-  async getDashboardCompact(tahun?: number): Promise<ApiResponse<DashboardCompactPayload>> {
+  async getDashboardCompact(
+    tahun?: number,
+    _forceFresh = false
+  ): Promise<ApiResponse<DashboardCompactPayload>> {
+    void _forceFresh;
     const db = loadDb();
     const activeSurats = db.surat_tugas.filter((s) => !s.is_deleted);
     const yearsSet = new Set<number>(activeSurats.map((s) => s.tahun));
@@ -512,5 +520,125 @@ export const mockApi = {
     db.pegawai.push(newPegawai);
     saveDb(db);
     return { ok: true, data: newPegawai };
+  },
+
+  async syncMasterPegawai(token: string): Promise<ApiResponse<SyncMasterPegawaiServerResult>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const db = loadDb();
+    const counts = new Map<string, number>();
+    for (const p of db.pegawai) {
+      const id = String(p.id_pegawai || '').trim();
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+
+    const anomalies: PegawaiSyncAnomaly[] = [];
+    let aktifCount = 0;
+    for (let i = 0; i < db.pegawai.length; i += 1) {
+      const p = db.pegawai[i];
+      const row = i + 2;
+      const id = String(p.id_pegawai || '').trim();
+      const nama = String(p.nama || '').trim();
+      const namaLengkap = String(p.nama_lengkap || '').trim();
+      const displayNama = namaLengkap || nama || '(Tanpa nama)';
+      if (p.aktif) aktifCount += 1;
+
+      if (!id || !validateIdPegawai(id)) {
+        anomalies.push({
+          row,
+          id_pegawai: id,
+          nama: displayNama,
+          jenis: 'INVALID_ID',
+          message: `Baris ${row}: NIP/NIK tidak valid ("${id || 'kosong'}", wajib 16 atau 18 digit).`,
+        });
+      } else if ((counts.get(id) ?? 0) > 1) {
+        anomalies.push({
+          row,
+          id_pegawai: id,
+          nama: displayNama,
+          jenis: 'DUPLICATE_ID',
+          message: `Baris ${row}: NIP/NIK ${id} duplikat (${counts.get(id)} baris).`,
+        });
+      }
+      if (!nama || !namaLengkap) {
+        anomalies.push({
+          row,
+          id_pegawai: id,
+          nama: displayNama,
+          jenis: 'MISSING_NAME',
+          message: `Baris ${row}: Kolom nama atau nama_lengkap belum diisi.`,
+        });
+      }
+    }
+
+    return {
+      ok: true,
+      data: {
+        total_pegawai: db.pegawai.length,
+        aktif_pegawai: aktifCount,
+        total_unit: db.ref_unit.length,
+        anomalies,
+        synced_at: new Date().toISOString(),
+        server_cache_cleared: true,
+      },
+    };
+  },
+
+  async addPegawaiBulk(
+    token: string,
+    records: AddPegawaiInput[]
+  ): Promise<ApiResponse<BulkAddPegawaiResult>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Daftar pegawai tidak boleh kosong.' } };
+    }
+
+    const db = loadDb();
+    const existingSet = new Set(db.pegawai.map((p) => String(p.id_pegawai || '').trim()));
+    const added: Pegawai[] = [];
+    const skipped: string[] = [];
+    const errors: { id_pegawai: string; message: string }[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const raw of records) {
+      const id = String(raw.id_pegawai || '').trim();
+      const nama = String(raw.nama || '').trim();
+      const namaLengkap = String(raw.nama_lengkap || '').trim();
+
+      if (!validateIdPegawai(id)) {
+        errors.push({ id_pegawai: id, message: 'NIP wajib 18 digit atau NIK wajib 16 digit angka.' });
+        continue;
+      }
+      if (!nama || !namaLengkap) {
+        errors.push({ id_pegawai: id, message: 'Nama dan nama lengkap wajib diisi.' });
+        continue;
+      }
+      if (existingSet.has(id)) {
+        skipped.push(id);
+        continue;
+      }
+
+      const jenis_id: JenisId = raw.jenis_id || (detectJenisId(id) === 'NIK' ? 'NIK' : 'NIP');
+      const newPegawai: Pegawai = {
+        id_pegawai: id,
+        jenis_id,
+        nama,
+        nama_lengkap: namaLengkap,
+        jabatan: String(raw.jabatan ?? '').trim(),
+        unit: String(raw.unit ?? '').trim(),
+        aktif: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      db.pegawai.push(newPegawai);
+      existingSet.add(id);
+      added.push(newPegawai);
+    }
+
+    if (added.length > 0) saveDb(db);
+    return { ok: true, data: { added, skipped, errors } };
   },
 };

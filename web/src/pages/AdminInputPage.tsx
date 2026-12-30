@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   FilePlus2,
   FileUp,
   GitBranch,
+  Layers,
   Loader2,
   RotateCcw,
   ScanText,
@@ -12,18 +14,32 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { BulkAddPegawaiModal } from '../components/BulkAddPegawaiModal';
+import { BulkPdfQueueView } from '../components/BulkPdfQueueView';
 import { PdfDiagnosticPanel } from '../components/PdfDiagnosticPanel';
 import { PdfPreview } from '../components/PdfPreview';
 import { SuratForm, type SuratFormInitialValue } from '../components/SuratForm';
+import {
+  SyncMasterPegawaiBanner,
+  SyncMasterPegawaiButton,
+} from '../components/SyncMasterPegawaiButton';
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../context/DashboardContext';
+import {
+  collectUnregisteredPegawai,
+  evaluateBulkQueue,
+  parsedSuratToDraft,
+  type BulkQueueItem,
+} from '../domain/bulkQueue';
 import { todayJakartaIso } from '../domain/tanggal';
 import { buildDemoPdfFile, DEMO_PDF_LIST, type DemoPdfSpec } from '../parser/demoPdfGenerator';
 import { extractPdfFile, type PdfExtractionResult } from '../parser/extractPdf';
 import type { OcrProgressInfo } from '../parser/ocrPdf';
 import type { ParseWarning } from '../parser/types';
+import type { BulkAddPegawaiResult, SaveSuratResult } from '../types/models';
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
+const MAX_BULK_FILES = 50;
 
 function emptyFormValue(): SuratFormInitialValue {
   const today = todayJakartaIso();
@@ -41,12 +57,48 @@ function emptyFormValue(): SuratFormInitialValue {
   };
 }
 
+function pdfResultToFormInitial(result: PdfExtractionResult): SuratFormInitialValue {
+  const p = result.parsed;
+  return {
+    nomor_surat: p.nomor_surat,
+    tahun: p.tahun ?? Number(todayJakartaIso().slice(0, 4)),
+    tanggal_terbit: p.tanggal_terbit || todayJakartaIso(),
+    perihal: p.perihal,
+    tanggal_mulai: p.tanggal_mulai,
+    tanggal_selesai: p.tanggal_selesai,
+    satuan_hari: p.satuan_hari,
+    jumlah_hari: p.jumlah_hari ?? '',
+    sumber_input: 'pdf',
+    personil: p.personil.map((person) => ({
+      id_pegawai: person.id_pegawai,
+      jenis_id: person.jenis_id,
+      nama_snapshot: person.nama_snapshot,
+      peran: person.peran,
+      jumlah_hari: person.jumlah_hari,
+      urutan: person.urutan,
+    })),
+  };
+}
+
+function makeQueueId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `q-${crypto.randomUUID()}`;
+  }
+  return `q-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function isPdfLike(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+}
+
 export function AdminInputPage() {
-  const { isAdmin } = useAuth();
-  const { suratById, penugasanBySuratId, invalidate } = useDashboard();
+  const { isAdmin, token } = useAuth();
+  const { data, suratById, penugasanBySuratId, pegawaiById, activeUnits, invalidate } =
+    useDashboard();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const addMoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const revisiId = searchParams.get('revisi');
   const revisiSurat = revisiId ? suratById.get(revisiId) : undefined;
@@ -55,8 +107,30 @@ export function AdminInputPage() {
   const [dragging, setDragging] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState('');
+
+  // Mode 1 file tunggal (fast path)
   const [pdfResult, setPdfResult] = useState<PdfExtractionResult | null>(null);
   const [pdfFileName, setPdfFileName] = useState('');
+  const [pdfFileSize, setPdfFileSize] = useState(0);
+
+  // Mode bulk upload (>= 2 file)
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkQueue, setBulkQueue] = useState<BulkQueueItem[]>([]);
+  const [activeBulkId, setActiveBulkId] = useState<string | null>(null);
+  const [extractingProgress, setExtractingProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
+  const [savingProgress, setSavingProgress] = useState<{
+    current: number;
+    total: number;
+    currentFile: string;
+  } | null>(null);
+  const [batchSummary, setBatchSummary] = useState<{ saved: number; failed: number } | null>(null);
+  const [bulkNotice, setBulkNotice] = useState('');
+  const [bulkAddPegOpen, setBulkAddPegOpen] = useState(false);
+
+  // Bersama (form key + OCR Beta)
   const [formKey, setFormKey] = useState(0);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<OcrProgressInfo | null>(null);
@@ -94,39 +168,45 @@ export function AdminInputPage() {
     return emptyFormValue();
   }, [revisiSurat, penugasanBySuratId]);
 
-  const pdfInitial: SuratFormInitialValue | null = useMemo(() => {
-    if (!pdfResult) return null;
-    const p = pdfResult.parsed;
-    return {
-      nomor_surat: p.nomor_surat,
-      tahun: p.tahun ?? Number(todayJakartaIso().slice(0, 4)),
-      tanggal_terbit: p.tanggal_terbit || todayJakartaIso(),
-      perihal: p.perihal,
-      tanggal_mulai: p.tanggal_mulai,
-      tanggal_selesai: p.tanggal_selesai,
-      satuan_hari: p.satuan_hari,
-      jumlah_hari: p.jumlah_hari ?? '',
-      sumber_input: 'pdf',
-      personil: p.personil.map((person) => ({
-        id_pegawai: person.id_pegawai,
-        jenis_id: person.jenis_id,
-        nama_snapshot: person.nama_snapshot,
-        peran: person.peran,
-        jumlah_hari: person.jumlah_hari,
-        urutan: person.urutan,
-      })),
-    };
-  }, [pdfResult]);
+  const activeBulkItem = useMemo(
+    () => (bulkMode && activeBulkId ? bulkQueue.find((it) => it.queueId === activeBulkId) ?? null : null),
+    [bulkMode, activeBulkId, bulkQueue]
+  );
+
+  const displayedPdfResult = bulkMode ? activeBulkItem?.pdfResult ?? null : pdfResult;
+  const displayedFileName = bulkMode ? activeBulkItem?.fileName ?? '' : pdfFileName;
+
+  const pdfInitial: SuratFormInitialValue | null = useMemo(
+    () => (displayedPdfResult ? pdfResultToFormInitial(displayedPdfResult) : null),
+    [displayedPdfResult]
+  );
+
+  const evaluations = useMemo(
+    () =>
+      evaluateBulkQueue(
+        bulkQueue,
+        data?.surat ?? [],
+        data?.penugasan ?? [],
+        data?.pegawai ?? []
+      ),
+    [bulkQueue, data?.surat, data?.penugasan, data?.pegawai]
+  );
+
+  const unregisteredCandidates = useMemo(
+    () => collectUnregisteredPegawai(bulkQueue, pegawaiById),
+    [bulkQueue, pegawaiById]
+  );
 
   if (!isAdmin) {
     return <Navigate to="/admin" replace />;
   }
 
-  const processFile = async (file: File) => {
+  const processSingleFile = async (file: File) => {
     setExtractError('');
+    setBulkNotice('');
     setOcrError('');
     setOcrProgress(null);
-    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+    if (!isPdfLike(file)) {
       setExtractError('Hanya file PDF (.pdf) yang diperbolehkan.');
       return;
     }
@@ -139,6 +219,7 @@ export function AdminInputPage() {
       const res = await extractPdfFile(file);
       setPdfResult(res);
       setPdfFileName(file.name);
+      setPdfFileSize(file.size);
       setFormKey((k) => k + 1);
     } catch (err) {
       setExtractError(
@@ -151,29 +232,169 @@ export function AdminInputPage() {
     }
   };
 
+  const enqueueAndExtractFiles = async (files: File[], seedItem?: BulkQueueItem) => {
+    setExtractError('');
+    setBulkNotice('');
+    setBatchSummary(null);
+    setOcrError('');
+    setOcrProgress(null);
+
+    const existingCount = seedItem ? 1 : bulkQueue.length;
+    const room = Math.max(0, MAX_BULK_FILES - existingCount);
+    if (room === 0) {
+      setBulkNotice(`Antrean sudah mencapai batas maksimal ${MAX_BULK_FILES} file.`);
+      return;
+    }
+
+    const acceptedFiles = files.slice(0, room);
+    if (files.length > room) {
+      setBulkNotice(
+        `Hanya ${room} file pertama yang ditambahkan (batas maksimal ${MAX_BULK_FILES} file per antrean).`
+      );
+    }
+
+    const placeholders: BulkQueueItem[] = acceptedFiles.map((file) => ({
+      queueId: makeQueueId(),
+      fileName: file.name,
+      fileSize: file.size,
+      pdfResult: null,
+      draft: null,
+      saveState: 'idle',
+    }));
+
+    setBulkMode(true);
+    setActiveBulkId(null);
+    setPdfResult(null);
+    setPdfFileName('');
+    setPdfFileSize(0);
+
+    setBulkQueue((prev) => {
+      const base = seedItem ? [seedItem] : prev;
+      return [...base, ...placeholders];
+    });
+
+    setExtractingProgress({ current: 0, total: acceptedFiles.length });
+    try {
+      for (let i = 0; i < acceptedFiles.length; i += 1) {
+        const file = acceptedFiles[i];
+        const queueId = placeholders[i].queueId;
+
+        if (!isPdfLike(file)) {
+          setBulkQueue((prev) =>
+            prev.map((it) =>
+              it.queueId === queueId
+                ? { ...it, extractionError: 'Bukan file PDF (.pdf).' }
+                : it
+            )
+          );
+        } else if (file.size > MAX_PDF_BYTES) {
+          setBulkQueue((prev) =>
+            prev.map((it) =>
+              it.queueId === queueId
+                ? { ...it, extractionError: 'Ukuran file melebihi batas maksimal 5 MB.' }
+                : it
+            )
+          );
+        } else {
+          try {
+            const res = await extractPdfFile(file);
+            const draft = parsedSuratToDraft(res.parsed);
+            setBulkQueue((prev) =>
+              prev.map((it) =>
+                it.queueId === queueId
+                  ? { ...it, pdfResult: res, draft, extractionError: undefined }
+                  : it
+              )
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Gagal mengekstrak teks PDF.';
+            setBulkQueue((prev) =>
+              prev.map((it) =>
+                it.queueId === queueId ? { ...it, extractionError: `Gagal baca PDF: ${msg}` } : it
+              )
+            );
+          }
+        }
+
+        setExtractingProgress({ current: i + 1, total: acceptedFiles.length });
+      }
+    } finally {
+      setExtractingProgress(null);
+    }
+  };
+
+  const handleFilesSelected = async (files: File[]) => {
+    if (files.length === 0) return;
+
+    // Jika sedang di mode bulk, tambahkan ke antrean yang ada
+    if (bulkMode) {
+      await enqueueAndExtractFiles(files);
+      return;
+    }
+
+    // Jika sedang melihat 1 PDF tunggal dan menambah file lain -> promosikan ke antrean bulk
+    if (pdfResult) {
+      const seedItem: BulkQueueItem = {
+        queueId: makeQueueId(),
+        fileName: pdfFileName,
+        fileSize: pdfFileSize,
+        pdfResult,
+        draft: parsedSuratToDraft(pdfResult.parsed),
+        saveState: 'idle',
+      };
+      await enqueueAndExtractFiles(files, seedItem);
+      return;
+    }
+
+    // Fast path: tepat 1 file dipilih saat belum ada PDF
+    if (files.length === 1) {
+      await processSingleFile(files[0]);
+      return;
+    }
+
+    // >= 2 file dipilih sekaligus -> langsung masuk antrean bulk
+    await enqueueAndExtractFiles(files);
+  };
+
   const handleLoadDemoPdf = async (key: DemoPdfSpec['key']) => {
     const file = buildDemoPdfFile(key);
-    await processFile(file);
+    await handleFilesSelected([file]);
+  };
+
+  const handleLoadAllDemoBulk = async () => {
+    const files = DEMO_PDF_LIST.map((demo) => buildDemoPdfFile(demo.key));
+    await enqueueAndExtractFiles(files);
   };
 
   const handleRunOcr = async () => {
-    if (!pdfResult || ocrRunning) return;
+    if (!displayedPdfResult || ocrRunning) return;
     setOcrError('');
     setOcrRunning(true);
     setOcrProgress({
       page: 1,
-      totalPages: Math.max(1, Math.min(pdfResult.pageCount, 5)),
+      totalPages: Math.max(1, Math.min(displayedPdfResult.pageCount, 5)),
       status: 'Memuat modul OCR di browser...',
       progress: 0,
     });
     try {
       const { runBrowserOcrOnPdf } = await import('../parser/ocrPdf');
       const ocrRes = await runBrowserOcrOnPdf(
-        pdfResult.arrayBuffer,
-        pdfResult.pageCount,
+        displayedPdfResult.arrayBuffer,
+        displayedPdfResult.pageCount,
         (info) => setOcrProgress(info)
       );
-      setPdfResult(ocrRes);
+      if (bulkMode && activeBulkId) {
+        const updatedDraft = parsedSuratToDraft(ocrRes.parsed);
+        setBulkQueue((prev) =>
+          prev.map((it) =>
+            it.queueId === activeBulkId
+              ? { ...it, pdfResult: ocrRes, draft: updatedDraft, extractionError: undefined }
+              : it
+          )
+        );
+      } else {
+        setPdfResult(ocrRes);
+      }
       setFormKey((k) => k + 1);
     } catch (err) {
       setOcrError(
@@ -186,27 +407,168 @@ export function AdminInputPage() {
     }
   };
 
-  const clearPdf = () => {
+  const runSequentialBulkSave = async (targetIds: string[]) => {
+    if (!token || targetIds.length === 0 || savingProgress) return;
+    setBatchSummary(null);
+    let savedCount = 0;
+    let failedCount = 0;
+
+    setSavingProgress({ current: 0, total: targetIds.length, currentFile: '' });
+    try {
+      for (let i = 0; i < targetIds.length; i += 1) {
+        const qId = targetIds[i];
+        const targetItem = bulkQueue.find((it) => it.queueId === qId);
+        if (!targetItem || !targetItem.draft) continue;
+
+        setSavingProgress({
+          current: i + 1,
+          total: targetIds.length,
+          currentFile: targetItem.fileName,
+        });
+        setBulkQueue((prev) =>
+          prev.map((it) =>
+            it.queueId === qId ? { ...it, saveState: 'saving', saveError: undefined } : it
+          )
+        );
+
+        try {
+          const res = await apiClient.saveSurat(token, {
+            data: targetItem.draft,
+            mode: 'baru',
+          });
+          if (!res.ok || !res.data) {
+            failedCount += 1;
+            const msg = res.error?.message || 'Gagal menyimpan surat tugas.';
+            setBulkQueue((prev) =>
+              prev.map((it) =>
+                it.queueId === qId ? { ...it, saveState: 'error', saveError: msg } : it
+              )
+            );
+          } else {
+            savedCount += 1;
+            const savedData: SaveSuratResult = res.data;
+            setBulkQueue((prev) =>
+              prev.map((it) =>
+                it.queueId === qId
+                  ? { ...it, saveState: 'saved', saveError: undefined, savedResult: savedData }
+                  : it
+              )
+            );
+          }
+        } catch (err) {
+          failedCount += 1;
+          const msg = err instanceof Error ? err.message : 'Gagal menghubungi server.';
+          setBulkQueue((prev) =>
+            prev.map((it) =>
+              it.queueId === qId ? { ...it, saveState: 'error', saveError: msg } : it
+            )
+          );
+        }
+      }
+    } finally {
+      setSavingProgress(null);
+      setBatchSummary({ saved: savedCount, failed: failedCount });
+      if (savedCount > 0) {
+        await invalidate();
+      }
+    }
+  };
+
+  const handleBulkSaveAll = async (includeOverlap: boolean) => {
+    const targetIds = bulkQueue
+      .filter((item) => {
+        const ev = evaluations.get(item.queueId);
+        if (!ev) return false;
+        return includeOverlap ? ev.canBulkSaveWithOverlap : ev.canBulkSaveClean;
+      })
+      .map((item) => item.queueId);
+    await runSequentialBulkSave(targetIds);
+  };
+
+  const handleBulkRetryFailed = async () => {
+    const targetIds = bulkQueue
+      .filter((item) => item.saveState === 'error' && item.draft !== null)
+      .map((item) => item.queueId);
+    await runSequentialBulkSave(targetIds);
+  };
+
+  const handleRemoveBulkItem = (queueId: string) => {
+    setBulkQueue((prev) => {
+      const next = prev.filter((it) => it.queueId !== queueId);
+      if (next.length === 0) {
+        setBulkMode(false);
+        setActiveBulkId(null);
+        setBatchSummary(null);
+      }
+      return next;
+    });
+    if (activeBulkId === queueId) setActiveBulkId(null);
+  };
+
+  const handleClearQueue = () => {
+    setBulkQueue([]);
+    setBulkMode(false);
+    setActiveBulkId(null);
+    setBatchSummary(null);
+    setBulkNotice('');
+    setOcrError('');
+    setOcrProgress(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (addMoreInputRef.current) addMoreInputRef.current.value = '';
+  };
+
+  const clearSinglePdf = () => {
     setPdfResult(null);
     setPdfFileName('');
+    setPdfFileSize(0);
     setExtractError('');
     setOcrError('');
     setOcrProgress(null);
     setOcrRunning(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (addMoreInputRef.current) addMoreInputRef.current.value = '';
   };
 
   const handleResetDemo = async () => {
     apiClient.resetMockDb();
-    clearPdf();
+    clearSinglePdf();
+    handleClearQueue();
     await invalidate();
   };
 
-  const handleSaved = (result: { id: string }) => {
+  const handleSavedSingleOrManual = (result: SaveSuratResult) => {
     navigate(`/surat/${encodeURIComponent(result.id)}`);
   };
 
-  const parseWarnings: ParseWarning[] = pdfResult?.parsed.peringatan ?? [];
+  const handleSavedFromBulkInspect = (result: SaveSuratResult) => {
+    if (!activeBulkId) {
+      handleSavedSingleOrManual(result);
+      return;
+    }
+    setBulkQueue((prev) =>
+      prev.map((it) =>
+        it.queueId === activeBulkId
+          ? { ...it, saveState: 'saved', saveError: undefined, savedResult: result }
+          : it
+      )
+    );
+    setActiveBulkId(null);
+    setOcrError('');
+    setOcrProgress(null);
+  };
+
+  const handleBulkAddPegawaiSuccess = async (res: BulkAddPegawaiResult) => {
+    await invalidate();
+    const parts: string[] = [];
+    if (res.added.length > 0) parts.push(`${res.added.length} pegawai berhasil ditambahkan ke Master`);
+    if (res.skipped.length > 0) parts.push(`${res.skipped.length} sudah ada (dilewati)`);
+    if (res.errors.length > 0) parts.push(`${res.errors.length} gagal`);
+    setBulkNotice(`${parts.join(' · ')}.`);
+  };
+
+  const parseWarnings: ParseWarning[] = displayedPdfResult?.parsed.peringatan ?? [];
+  const showSingleOrInspectView =
+    displayedPdfResult !== null && pdfInitial !== null && (!bulkMode || activeBulkItem !== null);
 
   return (
     <div className="space-y-5">
@@ -216,21 +578,27 @@ export function AdminInputPage() {
             Input Surat Tugas
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Unggah PDF untuk ekstraksi otomatis berbasis koordinat di browser, atau input manual
+            Unggah 1 PDF atau banyak PDF sekaligus (bulk) untuk ekstraksi otomatis di browser, atau
+            input manual
           </p>
         </div>
 
-        {apiClient.isMock && (
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="btn-secondary py-1.5 text-xs"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Data Demo
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!bulkMode && <SyncMasterPegawaiButton variant="compact" />}
+          {apiClient.isMock && (
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="btn-secondary py-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Data Demo
+            </button>
+          )}
+        </div>
       </div>
+
+      {!bulkMode && <SyncMasterPegawaiBanner />}
 
       {revisiSurat && (
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
@@ -255,7 +623,7 @@ export function AdminInputPage() {
           }`}
         >
           <FileUp className="h-4 w-4" />
-          Upload PDF (Ekstraksi Otomatis)
+          Upload PDF (Tunggal / Bulk)
         </button>
         <button
           type="button"
@@ -275,13 +643,27 @@ export function AdminInputPage() {
           key={`manual-${formKey}`}
           mode="input"
           initialValue={manualInitial}
-          onSaved={handleSaved}
+          onSaved={handleSavedSingleOrManual}
           submitLabel={revisiSurat ? 'Tinjau & Simpan Revisi' : 'Simpan Surat Tugas'}
         />
       ) : (
         <div className="space-y-5">
-          {/* Dropzone saat belum ada PDF */}
-          {!pdfResult && (
+          {bulkNotice && (
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
+              <span>{bulkNotice}</span>
+              <button
+                type="button"
+                onClick={() => setBulkNotice('')}
+                className="rounded p-0.5 text-sky-700 hover:bg-sky-100"
+                aria-label="Tutup pemberitahuan"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Dropzone saat belum ada PDF tunggal maupun antrean bulk */}
+          {!bulkMode && !pdfResult && (
             <>
               <div
                 onDragOver={(e) => {
@@ -292,8 +674,8 @@ export function AdminInputPage() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragging(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f) processFile(f);
+                  const dropped = Array.from(e.dataTransfer.files ?? []);
+                  if (dropped.length > 0) void handleFilesSelected(dropped);
                 }}
                 className={`card flex flex-col items-center justify-center border-2 border-dashed px-6 py-12 text-center transition-colors ${
                   dragging
@@ -312,21 +694,23 @@ export function AdminInputPage() {
                       <FileUp className="h-6 w-6" />
                     </div>
                     <h2 className="mt-4 text-base font-bold text-navy-900">
-                      Pilih atau seret file PDF Surat Tugas
+                      Pilih atau seret 1 atau banyak file PDF Surat Tugas
                     </h2>
-                    <p className="mt-1 max-w-md text-xs text-slate-500">
-                      Ekstraksi dilakukan sepenuhnya di browser dengan pdf.js (maksimal 5 MB). File
-                      PDF hanya dibaca untuk pratinjau &amp; ekstraksi data, tidak disimpan ke Google
-                      Drive.
+                    <p className="mt-1 max-w-lg text-xs text-slate-500">
+                      Ekstraksi dilakukan sepenuhnya di browser dengan pdf.js (maks. 5 MB/file,
+                      hingga {MAX_BULK_FILES} file sekaligus). File PDF hanya dibaca untuk pratinjau
+                      &amp; ekstraksi data, tidak disimpan ke Google Drive.
                     </p>
                     <input
                       ref={fileInputRef}
                       type="file"
+                      multiple
                       accept="application/pdf,.pdf"
                       className="hidden"
                       onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) processFile(f);
+                        const list = Array.from(e.target.files ?? []);
+                        if (list.length > 0) void handleFilesSelected(list);
+                        e.target.value = '';
                       }}
                     />
                     <button
@@ -334,7 +718,7 @@ export function AdminInputPage() {
                       onClick={() => fileInputRef.current?.click()}
                       className="btn-primary mt-5"
                     >
-                      Pilih File PDF
+                      Pilih File PDF (1 atau Banyak)
                     </button>
                   </>
                 )}
@@ -349,9 +733,21 @@ export function AdminInputPage() {
 
               {/* Tombol Demo PDF Uji */}
               <div className="card p-5">
-                <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                  <Sparkles className="h-3.5 w-3.5 text-maritime-600" />
-                  <span>Muat Contoh PDF Uji (Ekstraksi Langsung pdf.js)</span>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                    <Sparkles className="h-3.5 w-3.5 text-maritime-600" />
+                    <span>Muat Contoh PDF Uji (Ekstraksi Langsung pdf.js)</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-demo-pdf-bulk"
+                    disabled={extracting}
+                    onClick={() => void handleLoadAllDemoBulk()}
+                    className="btn-secondary py-1 text-[11px] disabled:opacity-50"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-maritime-600" />
+                    Uji Bulk (4 Contoh PDF)
+                  </button>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {DEMO_PDF_LIST.map((demo) => (
@@ -360,7 +756,7 @@ export function AdminInputPage() {
                       type="button"
                       id={`btn-demo-pdf-${demo.key}`}
                       disabled={extracting}
-                      onClick={() => handleLoadDemoPdf(demo.key)}
+                      onClick={() => void handleLoadDemoPdf(demo.key)}
                       className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-left transition-colors hover:border-maritime-600 hover:bg-maritime-50/60 disabled:opacity-50"
                     >
                       <p className="text-xs font-bold text-navy-900">{demo.label}</p>
@@ -374,41 +770,109 @@ export function AdminInputPage() {
             </>
           )}
 
-          {/* Split-screen pratinjau PDF + form tinjauan */}
-          {pdfResult && pdfInitial && (
+          {/* Antrean Bulk Upload */}
+          {bulkMode && !activeBulkItem && (
+            <BulkPdfQueueView
+              items={bulkQueue}
+              evaluations={evaluations}
+              unregisteredCandidates={unregisteredCandidates}
+              extractingProgress={extractingProgress}
+              savingProgress={savingProgress}
+              batchSummary={batchSummary}
+              onAddFiles={(files) => void handleFilesSelected(files)}
+              onInspectItem={(queueId) => {
+                setOcrError('');
+                setOcrProgress(null);
+                setActiveBulkId(queueId);
+                setFormKey((k) => k + 1);
+              }}
+              onRemoveItem={handleRemoveBulkItem}
+              onClearQueue={handleClearQueue}
+              onSaveAll={(includeOverlap) => void handleBulkSaveAll(includeOverlap)}
+              onRetryFailed={() => void handleBulkRetryFailed()}
+              onOpenBulkAddPegawai={() => setBulkAddPegOpen(true)}
+              onDismissBatchSummary={() => setBatchSummary(null)}
+            />
+          )}
+
+          {/* Split-screen pratinjau PDF + form tinjauan (1 file tunggal ATAU tinjau item bulk) */}
+          {showSingleOrInspectView && displayedPdfResult && pdfInitial && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
+                  {bulkMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOcrError('');
+                        setOcrProgress(null);
+                        setActiveBulkId(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Kembali ke Antrean ({bulkQueue.length} file)
+                    </button>
+                  )}
                   <span className="font-semibold text-navy-900">File aktif:</span>
-                  <span className="font-mono text-slate-600">{pdfFileName}</span>
+                  <span className="font-mono text-slate-600">{displayedFileName}</span>
                   <span
                     className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                      pdfResult.parsed.rawTextEmpty
+                      displayedPdfResult.parsed.rawTextEmpty
                         ? 'bg-amber-50 text-amber-800'
-                        : pdfResult.extractionSource === 'ocr'
+                        : displayedPdfResult.extractionSource === 'ocr'
                         ? 'bg-sky-50 text-sky-800'
                         : 'bg-emerald-50 text-emerald-700'
                     }`}
                   >
-                    {pdfResult.parsed.rawTextEmpty
+                    {displayedPdfResult.parsed.rawTextEmpty
                       ? '0 item teks (Scan)'
-                      : pdfResult.extractionSource === 'ocr'
-                      ? `OCR Beta · ${pdfResult.parsed.personil.length} personil`
-                      : `${pdfResult.parsed.personil.length} personil terdeteksi`}
+                      : displayedPdfResult.extractionSource === 'ocr'
+                      ? `OCR Beta · ${displayedPdfResult.parsed.personil.length} personil`
+                      : `${displayedPdfResult.parsed.personil.length} personil terdeteksi`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={clearPdf}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Ganti PDF
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {bulkMode && <SyncMasterPegawaiButton variant="compact" />}
+                  {!bulkMode && (
+                    <>
+                      <input
+                        ref={addMoreInputRef}
+                        type="file"
+                        multiple
+                        accept="application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const list = Array.from(e.target.files ?? []);
+                          if (list.length > 0) void handleFilesSelected(list);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addMoreInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-navy-900 hover:border-maritime-600 hover:bg-slate-50"
+                      >
+                        <Layers className="h-3.5 w-3.5 text-maritime-600" />
+                        Tambah PDF (Bulk)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearSinglePdf}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Ganti PDF
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
-              {(pdfResult.parsed.rawTextEmpty ||
-                (pdfResult.extractionSource === 'pdf-text' && pdfResult.items.length < 10)) && (
+              {(displayedPdfResult.parsed.rawTextEmpty ||
+                (displayedPdfResult.extractionSource === 'pdf-text' &&
+                  displayedPdfResult.items.length < 10)) && (
                 <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 text-xs text-sky-950">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
@@ -424,7 +888,7 @@ export function AdminInputPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={handleRunOcr}
+                      onClick={() => void handleRunOcr()}
                       disabled={ocrRunning}
                       className="btn-secondary shrink-0 border-sky-300 bg-white text-navy-900 hover:bg-sky-50 disabled:opacity-60"
                     >
@@ -473,27 +937,36 @@ export function AdminInputPage() {
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
                 <div className="h-[520px] lg:sticky lg:top-6 lg:col-span-5 lg:h-[calc(100vh-7rem)]">
                   <PdfPreview
-                    arrayBuffer={pdfResult.arrayBuffer}
-                    pageCount={pdfResult.pageCount}
-                    fileName={pdfFileName}
+                    arrayBuffer={displayedPdfResult.arrayBuffer}
+                    pageCount={displayedPdfResult.pageCount}
+                    fileName={displayedFileName}
                   />
                 </div>
                 <div className="lg:col-span-7">
                   <SuratForm
-                    key={`pdf-${formKey}`}
+                    key={`pdf-${activeBulkId ?? 'single'}-${formKey}`}
                     mode="input"
                     initialValue={pdfInitial}
                     parseWarnings={parseWarnings}
-                    onSaved={handleSaved}
+                    onSaved={bulkMode ? handleSavedFromBulkInspect : handleSavedSingleOrManual}
+                    submitLabel={bulkMode ? 'Simpan & Kembali ke Antrean' : undefined}
                   />
                 </div>
               </div>
 
-              <PdfDiagnosticPanel fileName={pdfFileName} result={pdfResult} />
+              <PdfDiagnosticPanel fileName={displayedFileName} result={displayedPdfResult} />
             </div>
           )}
         </div>
       )}
+
+      <BulkAddPegawaiModal
+        open={bulkAddPegOpen}
+        onClose={() => setBulkAddPegOpen(false)}
+        candidates={unregisteredCandidates}
+        units={activeUnits}
+        onSuccess={(res) => void handleBulkAddPegawaiSuccess(res)}
+      />
     </div>
   );
 }

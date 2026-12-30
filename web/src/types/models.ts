@@ -184,3 +184,42 @@ export interface OverlapIndex {
   byPegawaiId: Map<string, OverlapCase[]>;
   overlappingSuratIds: Set<string>;
 }
+
+export interface PegawaiSyncAnomaly {
+  row?: number;
+  id_pegawai: string;
+  nama: string;
+  jenis: 'INVALID_ID' | 'DUPLICATE_ID' | 'MISSING_NAME';
+  message: string;
+}
+
+export interface SyncMasterPegawaiServerResult {
+  total_pegawai: number;
+  aktif_pegawai: number;
+  total_unit: number;
+  anomalies: PegawaiSyncAnomaly[];
+  synced_at: string;
+  server_cache_cleared: boolean;
+}
+
+export interface SyncMasterPegawaiResult extends SyncMasterPegawaiServerResult {
+  added_count: number;
+  removed_count: number;
+  updated_count: number;
+  notice?: string;
+}
+
+export interface AddPegawaiInput {
+  id_pegawai: string;
+  jenis_id?: JenisId;
+  nama: string;
+  nama_lengkap: string;
+  jabatan?: string;
+  unit?: string;
+}
+
+export interface BulkAddPegawaiResult {
+  added: Pegawai[];
+  skipped: string[];
+  errors: { id_pegawai: string; message: string }[];
+}
