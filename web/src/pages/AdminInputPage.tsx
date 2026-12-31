@@ -10,7 +10,6 @@ import {
   Loader2,
   RotateCcw,
   ScanText,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
@@ -32,7 +31,6 @@ import {
   type BulkQueueItem,
 } from '../domain/bulkQueue';
 import { todayJakartaIso } from '../domain/tanggal';
-import { buildDemoPdfFile, DEMO_PDF_LIST, type DemoPdfSpec } from '../parser/demoPdfGenerator';
 import { extractPdfFile, type PdfExtractionResult } from '../parser/extractPdf';
 import type { OcrProgressInfo } from '../parser/ocrPdf';
 import type { ParseWarning } from '../parser/types';
@@ -356,16 +354,6 @@ export function AdminInputPage() {
     }
 
     // >= 2 file dipilih sekaligus -> langsung masuk antrean bulk
-    await enqueueAndExtractFiles(files);
-  };
-
-  const handleLoadDemoPdf = async (key: DemoPdfSpec['key']) => {
-    const file = buildDemoPdfFile(key);
-    await handleFilesSelected([file]);
-  };
-
-  const handleLoadAllDemoBulk = async () => {
-    const files = DEMO_PDF_LIST.map((demo) => buildDemoPdfFile(demo.key));
     await enqueueAndExtractFiles(files);
   };
 
@@ -733,43 +721,6 @@ export function AdminInputPage() {
                   <span>{extractError}</span>
                 </div>
               )}
-
-              {/* Tombol Demo PDF Uji */}
-              <div className="card p-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                    <Sparkles className="h-3.5 w-3.5 text-maritime-600" />
-                    <span>Muat Contoh PDF Uji (Ekstraksi Langsung pdf.js)</span>
-                  </div>
-                  <button
-                    type="button"
-                    id="btn-demo-pdf-bulk"
-                    disabled={extracting}
-                    onClick={() => void handleLoadAllDemoBulk()}
-                    className="btn-secondary py-1 text-[11px] disabled:opacity-50"
-                  >
-                    <Layers className="h-3.5 w-3.5 text-maritime-600" />
-                    Uji Bulk (4 Contoh PDF)
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {DEMO_PDF_LIST.map((demo) => (
-                    <button
-                      key={demo.key}
-                      type="button"
-                      id={`btn-demo-pdf-${demo.key}`}
-                      disabled={extracting}
-                      onClick={() => void handleLoadDemoPdf(demo.key)}
-                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-left transition-colors hover:border-maritime-600 hover:bg-maritime-50/60 disabled:opacity-50"
-                    >
-                      <p className="text-xs font-bold text-navy-900">{demo.label}</p>
-                      <p className="mt-1 text-[11px] leading-snug text-slate-500">
-                        {demo.description}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </>
           )}
 
