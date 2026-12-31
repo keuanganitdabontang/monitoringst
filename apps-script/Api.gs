@@ -8,7 +8,7 @@
  * POST (Content-Type: text/plain berisi JSON agar tanpa CORS preflight):
  *   login, getSuratAdmin, syncMasterPegawai, getAdminPembayaranData,
  *   saveSurat, updateSurat, deleteSurat, addPegawai, addPegawaiBulk,
- *   saveKetidakhadiran, deleteKetidakhadiran, saveHariLibur, saveHariLiburBulk, deleteHariLibur, saveUjiPembayaran
+ *   saveKetidakhadiran, deleteKetidakhadiran, saveHariLibur, saveHariLiburBulk, deleteHariLibur, saveUjiPembayaran, deleteUjiPembayaran
  */
 
 function doGet(e) {
@@ -92,6 +92,9 @@ function doPost(e) {
       }
       if (action === 'saveUjiPembayaran') {
         return handleSaveUjiPembayaran_(body);
+      }
+      if (action === 'deleteUjiPembayaran') {
+        return handleDeleteUjiPembayaran_(body.surat_id);
       }
       return errResponse_('UNKNOWN_ACTION', 'Action POST tidak dikenal: ' + action);
     } finally {
@@ -980,4 +983,17 @@ function handleSaveUjiPembayaran_(body) {
     detail: detailObj,
     updated_at: record.updated_at,
   });
+}
+
+function handleDeleteUjiPembayaran_(suratIdParam) {
+  var suratId = String(suratIdParam || '').trim();
+  if (!suratId) {
+    return errResponse_('VALIDATION_ERROR', 'Parameter surat_id wajib diisi.');
+  }
+  var rows = readSheetObjects_(SHEET_NAMES.UJI_PEMBAYARAN, true);
+  var target = rows.find(function (r) { return String(r.surat_id || '').trim() === suratId; });
+  if (target) {
+    deleteObjectRow_(SHEET_NAMES.UJI_PEMBAYARAN, target._rowNumber);
+  }
+  return okResponse_({ surat_id: suratId, deleted: Boolean(target) });
 }

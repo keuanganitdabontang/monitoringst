@@ -5,14 +5,29 @@ import {
   ArrowRight,
   CalendarDays,
   CalendarOff,
+  CheckCircle2,
   ClipboardCheck,
+  RotateCcw,
   Search,
 } from 'lucide-react';
+import { apiClient } from '../api/client';
+import { DateInput } from '../components/DateInput';
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../context/DashboardContext';
-import { formatRentangTanggal, formatTanggalDmy } from '../domain/tanggal';
+import {
+  formatRentangTanggal,
+  formatTanggalDmy,
+  isValidIsoDate,
+  todayJakartaIso,
+} from '../domain/tanggal';
+import { evaluateSuratPembayaran, toUjiPembayaranDetail } from '../domain/ujiPembayaran';
 import { useAdminPembayaran } from '../hooks/useAdminPembayaran';
-import type { StatusUjiPembayaran } from '../types/models';
+import type {
+  DateOverrideAction,
+  StatusUjiPembayaran,
+  SuratTugas,
+  UjiPembayaranRecord,
+} from '../types/models';
 
 function StatusBadge({ status }: { status: StatusUjiPembayaran }) {
   if (status === 'dibayar') {
@@ -36,14 +51,41 @@ function StatusBadge({ status }: { status: StatusUjiPembayaran }) {
   );
 }
 
+interface ActionTarget {
+  surat: SuratTugas;
+  uji?: UjiPembayaranRecord;
+}
+
 export function AdminPembayaranListPage() {
-  const { isAdmin } = useAuth();
-  const { data: dashboardData, penugasanBySuratId, isLoading: dashLoading } = useDashboard();
-  const { ujiBySuratId, isLoading: payLoading, isError, error, refetch } = useAdminPembayaran();
+  const { isAdmin, token } = useAuth();
+  const {
+    data: dashboardData,
+    penugasanBySuratId,
+    pegawaiById,
+    isLoading: dashLoading,
+  } = useDashboard();
+  const {
+    data: pembayaranData,
+    ujiBySuratId,
+    isLoading: payLoading,
+    isError,
+    error,
+    refetch,
+    invalidatePembayaran,
+  } = useAdminPembayaran();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | StatusUjiPembayaran>('ALL');
   const [tahunFilter, setTahunFilter] = useState<string>('ALL');
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const [payTarget, setPayTarget] = useState<ActionTarget | null>(null);
+  const [payDate, setPayDate] = useState<string>(todayJakartaIso());
+  const [payCatatan, setPayCatatan] = useState<string>('');
+  const [savingPay, setSavingPay] = useState(false);
+
+  const [resetTarget, setResetTarget] = useState<ActionTarget | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   const surats = useMemo(
     () => (dashboardData?.surat ?? []).filter((s) => !s.is_deleted),
@@ -98,9 +140,115 @@ export function AdminPembayaranListPage() {
     return { total: surats.length, belum, draft, dibayar };
   }, [surats, ujiBySuratId]);
 
+  const payEvaluated = useMemo(() => {
+    if (!payTarget) return null;
+    const overridesByPegawai: Record<string, Record<string, DateOverrideAction>> = {};
+    const catatanByPegawai: Record<string, string> = {};
+    if (payTarget.uji?.detail?.personil) {
+      for (const p of payTarget.uji.detail.personil) {
+        if (p.overrides && Object.keys(p.overrides).length > 0) {
+          overridesByPegawai[p.id_pegawai] = { ...p.overrides };
+        }
+        if (p.catatan_personil) {
+          catatanByPegawai[p.id_pegawai] = p.catatan_personil;
+        }
+      }
+    }
+    return evaluateSuratPembayaran({
+      surat: payTarget.surat,
+      penugasanSurat: penugasanBySuratId.get(payTarget.surat.id) ?? [],
+      allSurats: dashboardData?.surat ?? [],
+      allPenugasan: dashboardData?.penugasan ?? [],
+      pegawaiById,
+      ketidakhadiran: pembayaranData?.ketidakhadiran ?? [],
+      hariLibur: pembayaranData?.hari_libur ?? [],
+      ujiPembayaranList: pembayaranData?.uji_pembayaran ?? [],
+      overridesByPegawai,
+      catatanByPegawai,
+    });
+  }, [
+    payTarget,
+    penugasanBySuratId,
+    dashboardData?.surat,
+    dashboardData?.penugasan,
+    pegawaiById,
+    pembayaranData?.ketidakhadiran,
+    pembayaranData?.hari_libur,
+    pembayaranData?.uji_pembayaran,
+  ]);
+
   if (!isAdmin) {
     return <Navigate to="/admin" replace />;
   }
+
+  const openPayModal = (surat: SuratTugas, uji?: UjiPembayaranRecord) => {
+    setPayTarget({ surat, uji });
+    setPayDate(uji?.tanggal_bayar || todayJakartaIso());
+    setPayCatatan(uji?.catatan || '');
+  };
+
+  const handleConfirmPay = async () => {
+    if (!token || !payTarget || !payEvaluated) return;
+    if (!isValidIsoDate(payDate)) {
+      setBanner({
+        type: 'error',
+        message: 'Isi Tanggal Pembayaran (dd/mm/yyyy) yang valid sebelum menyimpan.',
+      });
+      return;
+    }
+    setSavingPay(true);
+    setBanner(null);
+    try {
+      const detail = toUjiPembayaranDetail(payEvaluated);
+      const res = await apiClient.saveUjiPembayaran(token, {
+        surat_id: payTarget.surat.id,
+        nomor_surat: payTarget.surat.nomor_surat,
+        status: 'dibayar',
+        tanggal_bayar: payDate,
+        catatan: payCatatan.trim(),
+        detail,
+      });
+      if (!res.ok) {
+        setBanner({
+          type: 'error',
+          message: res.error?.message || 'Gagal menandai surat sudah dibayar.',
+        });
+        return;
+      }
+      await invalidatePembayaran();
+      setBanner({
+        type: 'success',
+        message: `Surat ${payTarget.surat.nomor_surat} berhasil ditandai Sudah Dibayar (${payEvaluated.totals.hari_netto} UH).`,
+      });
+      setPayTarget(null);
+    } finally {
+      setSavingPay(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (!token || !resetTarget) return;
+    setResetting(true);
+    setBanner(null);
+    try {
+      const res = await apiClient.deleteUjiPembayaran(token, resetTarget.surat.id);
+      if (!res.ok) {
+        setBanner({
+          type: 'error',
+          message: res.error?.message || 'Gagal mereset uji pembayaran.',
+        });
+        return;
+      }
+      await invalidatePembayaran();
+      setBanner({
+        type: 'success',
+        message: `Hasil uji pembayaran untuk ${resetTarget.surat.nomor_surat} berhasil direset ke Belum Diuji.`,
+      });
+      setResetTarget(null);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const loading = dashLoading || payLoading;
 
@@ -113,7 +261,7 @@ export function AdminPembayaranListPage() {
             <span>Uji Pembayaran (Perhitungan Hari Netto)</span>
           </h1>
           <p className="mt-1 text-xs text-slate-600">
-            Pilih surat tugas untuk menghitung hari netto setelah memperhitungkan libur nasional, tumpang tindih, cuti, dan dinas luar kota.
+            Pilih surat tugas untuk melihat Gantt Chart hari netto, menandai sudah dibayar, atau mereset perhitungan.
           </p>
         </div>
 
@@ -128,6 +276,25 @@ export function AdminPembayaranListPage() {
           </Link>
         </div>
       </div>
+
+      {banner && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+            banner.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-overlap-200 bg-overlap-50 text-overlap-700'
+          }`}
+        >
+          <span>{banner.message}</span>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="text-[11px] font-semibold underline"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {isError && (
         <div className="flex items-start gap-2.5 rounded-xl border border-overlap-200 bg-overlap-50 px-4 py-3 text-xs text-overlap-700">
@@ -220,7 +387,7 @@ export function AdminPembayaranListPage() {
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Hari Netto</th>
                 <th className="px-4 py-3">Tgl Bayar</th>
-                <th className="w-36 px-4 py-3 text-right">Aksi</th>
+                <th className="min-w-[260px] px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -273,17 +440,40 @@ export function AdminPembayaranListPage() {
                       {uji?.tanggal_bayar ? formatTanggalDmy(uji.tanggal_bayar) : '-'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <Link
-                        to={`/admin/pembayaran/${encodeURIComponent(surat.id)}`}
-                        className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          status === 'dibayar'
-                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                            : 'bg-navy-900 text-white hover:bg-navy-800'
-                        }`}
-                      >
-                        <span>{status === 'dibayar' ? 'Lihat Hasil' : 'Uji Pembayaran'}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {status !== 'dibayar' && (
+                          <button
+                            type="button"
+                            onClick={() => openPayModal(surat, uji)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Tandai Dibayar</span>
+                          </button>
+                        )}
+                        {status !== 'belum_diuji' && (
+                          <button
+                            type="button"
+                            onClick={() => setResetTarget({ surat, uji })}
+                            title="Reset ke Belum Diuji"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                        <Link
+                          to={`/admin/pembayaran/${encodeURIComponent(surat.id)}`}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                            status === 'dibayar'
+                              ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'bg-navy-900 text-white hover:bg-navy-800'
+                          }`}
+                        >
+                          <span>{status === 'dibayar' ? 'Lihat Hasil' : 'Uji Pembayaran'}</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -292,6 +482,104 @@ export function AdminPembayaranListPage() {
           </table>
         </div>
       </div>
+
+      {/* Modal Tandai Dibayar Cepat */}
+      {payTarget && payEvaluated && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
+            <h3 className="text-base font-bold text-navy-900">Tandai Surat Sudah Dibayar?</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Surat <strong className="font-mono">{payTarget.surat.nomor_surat}</strong> akan
+              dikunci dengan perhitungan{' '}
+              <strong>{payEvaluated.totals.hari_netto} UH</strong> (dari{' '}
+              {payEvaluated.totals.hari_bruto} hari bruto
+              {payTarget.uji ? ', termasuk override draft tersimpan' : ', hasil otomatis'}).
+            </p>
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Tanggal Pembayaran (dd/mm/yyyy)
+                </label>
+                <DateInput
+                  value={payDate}
+                  onChange={setPayDate}
+                  className="input-field text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Catatan / No. SPM (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={payCatatan}
+                  onChange={(e) => setPayCatatan(e.target.value)}
+                  placeholder="Contoh: SPM No. 042/GU/ITDA/2026"
+                  className="input-field text-xs"
+                />
+              </div>
+            </div>
+            {payEvaluated.totals.unresolved_overlaps > 0 && (
+              <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                Terdapat <strong>{payEvaluated.totals.unresolved_overlaps}</strong> tanggal bentrok
+                dengan ST lain yang belum dibayar. Anda dapat membuka halaman{' '}
+                <strong>Uji Pembayaran</strong> jika perlu memutus per tanggal.
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingPay}
+                onClick={() => setPayTarget(null)}
+                className="btn-secondary text-xs"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={savingPay || !isValidIsoDate(payDate)}
+                onClick={handleConfirmPay}
+                className="btn-primary bg-emerald-700 text-xs hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {savingPay ? 'Menyimpan...' : 'Ya, Tandai Dibayar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Reset Uji Pembayaran */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
+            <h3 className="text-base font-bold text-navy-900">Reset Uji Pembayaran?</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Seluruh hasil uji untuk{' '}
+              <strong className="font-mono">{resetTarget.surat.nomor_surat}</strong> (override,
+              catatan, tanggal pembayaran, dan status kunci) akan dihapus dan dikembalikan ke{' '}
+              <strong>Belum Diuji</strong>.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setResetTarget(null)}
+                className="btn-secondary text-xs"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={handleConfirmReset}
+                className="btn-primary bg-rose-700 text-xs hover:bg-rose-800"
+              >
+                {resetting ? 'Mereset...' : 'Ya, Reset ke Belum Diuji'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

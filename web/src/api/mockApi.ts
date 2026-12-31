@@ -904,4 +904,23 @@ export const mockApi = {
     saveDb(db);
     return { ok: true, data: record };
   },
+
+  async deleteUjiPembayaran(
+    token: string,
+    suratId: string
+  ): Promise<ApiResponse<{ surat_id: string; deleted?: boolean }>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const id = String(suratId || '').trim();
+    if (!id) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'surat_id wajib diisi.' } };
+    }
+    const db = loadDb();
+    const before = db.uji_pembayaran.length;
+    db.uji_pembayaran = db.uji_pembayaran.filter((u) => u.surat_id !== id);
+    const deleted = db.uji_pembayaran.length < before;
+    if (deleted) saveDb(db);
+    return { ok: true, data: { surat_id: id, deleted } };
+  },
 };

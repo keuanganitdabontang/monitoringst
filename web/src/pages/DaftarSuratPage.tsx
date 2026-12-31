@@ -20,14 +20,18 @@ import {
 } from 'lucide-react';
 import { DateInput } from '../components/DateInput';
 import { OverlapBadge } from '../components/OverlapBadge';
+import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../context/DashboardContext';
 import { formatRentangTanggal, formatTanggalPendek } from '../domain/tanggal';
+import { useAdminPembayaran } from '../hooks/useAdminPembayaran';
 import type { SuratTugas } from '../types/models';
 import { exportDaftarSuratExcel, exportDaftarSuratPdf } from '../utils/exportData';
 
 const columnHelper = createColumnHelper<SuratTugas>();
 
 export function DaftarSuratPage() {
+  const { isAdmin } = useAuth();
+  const { ujiBySuratId } = useAdminPembayaran();
   const { data, isLoading, penugasanBySuratId, overlapIndex } = useDashboard();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -94,6 +98,7 @@ export function DaftarSuratPage() {
         cell: (info) => {
           const s = info.row.original;
           const ov = overlapIndex.bySuratId.get(s.id) ?? [];
+          const isDibayar = isAdmin && ujiBySuratId.get(s.id)?.status === 'dibayar';
           return (
             <div className="min-w-[175px]">
               <Link
@@ -107,6 +112,15 @@ export function DaftarSuratPage() {
                   <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                     Rev. {s.revisi_ke}
                   </span>
+                )}
+                {isDibayar && (
+                  <Link
+                    to={`/admin/pembayaran/${encodeURIComponent(s.id)}`}
+                    className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100"
+                    title="Buka hasil uji pembayaran"
+                  >
+                    Sudah Dibayar
+                  </Link>
                 )}
                 {ov.length > 0 && <OverlapBadge cases={ov} compact label={`${ov.length} bentrok`} />}
               </div>
@@ -177,7 +191,7 @@ export function DaftarSuratPage() {
         },
       }),
     ],
-    [overlapIndex, penugasanBySuratId]
+    [isAdmin, overlapIndex, penugasanBySuratId, ujiBySuratId]
   );
 
   const table = useReactTable({

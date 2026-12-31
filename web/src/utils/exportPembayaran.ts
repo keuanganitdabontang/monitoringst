@@ -1,5 +1,13 @@
-import type { EvaluatedSuratPembayaran } from '../domain/ujiPembayaran';
+import {
+  GANTT_COLORS,
+  GANTT_LEGEND_ITEMS,
+  groupDatesByMonth,
+  type EvaluatedSuratPembayaran,
+} from '../domain/ujiPembayaran';
 import { formatRentangTanggal, formatTanggalDmy, todayJakartaIso } from '../domain/tanggal';
+import { buildGanttXlsxBytes, downloadXlsxBytes } from './xlsxWriter';
+
+export { buildGanttXlsxBytes };
 
 interface ExportMeta {
   tanggalBayar: string;
@@ -12,15 +20,6 @@ function statusLabel(status: EvaluatedSuratPembayaran['status']): string {
   return 'Belum Diuji';
 }
 
-function categoryLabel(cat: string): string {
-  if (cat === 'libur') return 'Hari Libur';
-  if (cat === 'cuti') return 'Cuti';
-  if (cat === 'dinas_luar') return 'Dinas Luar Kota';
-  if (cat === 'tumpang_tindih') return 'Tumpang Tindih ST';
-  if (cat === 'manual') return 'Potongan Manual';
-  return 'Dibayar';
-}
-
 function sanitizeFilePart(raw: string): string {
   return raw.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'surat_tugas';
 }
@@ -30,179 +29,64 @@ export async function exportKertasKerjaExcel(
   meta: ExportMeta,
   filename?: string
 ): Promise<void> {
-  const XLSX = await import('xlsx');
   const s = evaluated.surat;
   const outName = filename || `Kertas_Kerja_Pembayaran_${sanitizeFilePart(s.nomor_surat)}.xlsx`;
-
-  const aoa: (string | number)[][] = [
-    ['KERTAS KERJA UJI PEMBAYARAN (PERHITUNGAN HARI NETTO)'],
-    ['Inspektorat Daerah Kota Bontang'],
-    [],
-    ['Nomor Surat Tugas', s.nomor_surat],
-    ['Tanggal Terbit', formatTanggalDmy(s.tanggal_terbit)],
-    ['Perihal', s.perihal.replace(/\n/g, ' ')],
-    ['Periode Penugasan', `${formatRentangTanggal(s.tanggal_mulai, s.tanggal_selesai)} (${s.jumlah_hari} hari ${s.satuan_hari})`],
-    ['Status Uji Pembayaran', statusLabel(evaluated.status)],
-    ['Tanggal Pembayaran', meta.tanggalBayar ? formatTanggalDmy(meta.tanggalBayar) : '-'],
-    ['Catatan / No. SPM', meta.catatan || '-'],
-    [],
-    [
-      'No',
-      'NIP/NIK',
-      'Nama Lengkap',
-      'Peran Tim',
-      'Hari Bruto',
-      'Hari Aktif',
-      'Pot. Libur',
-      'Pot. Tumpang Tindih',
-      'Pot. Cuti',
-      'Pot. Dinas Luar',
-      'Pot. Manual',
-      'Hari Netto',
-      'Keterangan',
-    ],
-  ];
-
-  evaluated.personil.forEach((p, idx) => {
-    const notes: string[] = [];
-    if (p.terkena_cap) notes.push(`Dibatasi cap ${p.hari_bruto} hr`);
-    if (p.unresolvedOverlapCount > 0) notes.push(`${p.unresolvedOverlapCount} bentrok belum diputuskan`);
-    if (p.catatan_personil) notes.push(p.catatan_personil);
-    aoa.push([
-      idx + 1,
-      p.id_pegawai,
-      p.nama_tampil,
-      p.peran,
-      p.hari_bruto,
-      p.hari_kalender,
-      p.potong_libur,
-      p.potong_tumpang_tindih,
-      p.potong_cuti,
-      p.potong_dinas_luar,
-      p.potong_manual,
-      p.hari_netto,
-      notes.join(' · ') || '-',
-    ]);
-  });
-
-  const t = evaluated.totals;
-  aoa.push([
-    '',
-    '',
-    'TOTAL',
-    '',
-    t.hari_bruto,
-    t.hari_kalender,
-    t.potong_libur,
-    t.potong_tumpang_tindih,
-    t.potong_cuti,
-    t.potong_dinas_luar,
-    t.potong_manual,
-    t.hari_netto,
-    '',
-  ]);
-
-  const wsMain = XLSX.utils.aoa_to_sheet(aoa);
-  wsMain['!cols'] = [
-    { wch: 6 },
-    { wch: 22 },
-    { wch: 36 },
-    { wch: 22 },
-    { wch: 11 },
-    { wch: 11 },
-    { wch: 11 },
-    { wch: 18 },
-    { wch: 10 },
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 34 },
-  ];
-
-  // Sheet 2: Rincian tanggal yang dipotong
-  const detailRows: (string | number)[][] = [
-    ['No', 'NIP/NIK', 'Nama Lengkap', 'Tanggal', 'Kategori', 'Alasan / Referensi', 'Override Admin'],
-  ];
-  let seq = 1;
-  for (const p of evaluated.personil) {
-    for (const d of p.days) {
-      if (!d.isDeducted) continue;
-      const reason =
-        d.factors.length > 0
-          ? d.factors.map((f) => `${f.label}: ${f.detail}`).join(' | ')
-          : 'Potongan manual oleh Admin';
-      detailRows.push([
-        seq,
-        p.id_pegawai,
-        p.nama_tampil,
-        formatTanggalDmy(d.tanggal),
-        categoryLabel(d.effectiveCategory),
-        reason,
-        d.override === 'deduct' ? 'Ya (Potong Manual)' : 'Tidak (Otomatis)',
-      ]);
-      seq += 1;
-    }
-  }
-  if (seq === 1) {
-    detailRows.push(['', '', 'Tidak ada pengurangan tanggal pada surat tugas ini.', '', '', '', '']);
-  }
-
-  const wsDetail = XLSX.utils.aoa_to_sheet(detailRows);
-  wsDetail['!cols'] = [
-    { wch: 6 },
-    { wch: 22 },
-    { wch: 34 },
-    { wch: 14 },
-    { wch: 18 },
-    { wch: 48 },
-    { wch: 20 },
-  ];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, wsMain, 'Kertas Kerja Hari Netto');
-  XLSX.utils.book_append_sheet(wb, wsDetail, 'Rincian Potongan');
-  XLSX.writeFile(wb, outName);
+  const bytes = buildGanttXlsxBytes(evaluated, meta);
+  downloadXlsxBytes(bytes, outName);
 }
 
 /**
- * Cetak PDF Kertas Kerja Uji Pembayaran (tanpa blok tanda tangan sesuai pilihan user).
+ * Cetak PDF Kertas Kerja Uji Pembayaran dalam format Gantt Chart berwarna
+ * (tanpa tabel rincian hari-hari dan tanpa blok tanda tangan).
  */
 export async function exportKertasKerjaPdf(
   evaluated: EvaluatedSuratPembayaran,
   meta: ExportMeta,
   filename?: string
 ): Promise<void> {
-  const [{ jsPDF }, autoTableMod] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ]);
-  const autoTable = autoTableMod.default;
+  const { jsPDF } = await import('jspdf');
   const s = evaluated.surat;
   const outName = filename || `Kertas_Kerja_Pembayaran_${sanitizeFilePart(s.nomor_surat)}.pdf`;
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const marginX = 36;
+  const usableW = pageW - marginX * 2;
+  const bottomLimit = pageH - 38;
 
-  doc.setFontSize(13);
+  const drawFooter = () => {
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Dicetak dari Aplikasi Monitoring Surat Tugas · Bontang, ${formatTanggalDmy(todayJakartaIso())}`,
+      marginX,
+      pageH - 18
+    );
+  };
+
+  // Header ST
+  doc.setFontSize(12.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 41, 66);
-  doc.text('KERTAS KERJA UJI PEMBAYARAN (PERHITUNGAN HARI NETTO)', 40, 38);
+  doc.text('KERTAS KERJA UJI PEMBAYARAN (GANTT CHART HARI NETTO)', marginX, 34);
 
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text('Inspektorat Daerah Kota Bontang', 40, 53);
+  doc.text('Inspektorat Daerah Kota Bontang', marginX, 48);
 
   doc.setDrawColor(203, 213, 225);
-  doc.line(40, 62, pageWidth - 40, 62);
+  doc.setLineWidth(0.75);
+  doc.line(marginX, 55, pageW - marginX, 55);
 
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(30, 41, 59);
   const leftMeta = [
     `Nomor Surat   : ${s.nomor_surat}`,
     `Tgl Terbit    : ${formatTanggalDmy(s.tanggal_terbit)}`,
     `Periode       : ${formatRentangTanggal(s.tanggal_mulai, s.tanggal_selesai)} (${s.jumlah_hari} hari ${s.satuan_hari})`,
-    `Perihal       : ${s.perihal.replace(/\n/g, ' ')}`,
   ];
   const rightMeta = [
     `Status Uji    : ${statusLabel(evaluated.status)}`,
@@ -210,149 +94,231 @@ export async function exportKertasKerjaPdf(
     `Catatan / SPM : ${meta.catatan || '-'}`,
   ];
 
-  let y = 78;
-  for (let i = 0; i < rightMeta.length; i += 1) {
-    doc.text(leftMeta[i], 40, y);
-    doc.text(rightMeta[i], pageWidth - 290, y);
-    y += 13;
+  let y = 70;
+  for (let i = 0; i < 3; i += 1) {
+    doc.text(leftMeta[i], marginX, y);
+    doc.text(rightMeta[i], pageW - marginX - 240, y);
+    y += 12;
   }
-  const perihalLines = doc.splitTextToSize(leftMeta[3], pageWidth - 80) as string[];
-  doc.text(perihalLines, 40, y);
-  y += perihalLines.length * 11 + 8;
+  const perihalLines = doc.splitTextToSize(
+    `Perihal       : ${s.perihal.replace(/\n/g, ' ')}`,
+    usableW
+  ) as string[];
+  doc.text(perihalLines, marginX, y);
+  y += perihalLines.length * 10.5 + 10;
 
-  const t = evaluated.totals;
-  autoTable(doc, {
-    startY: y,
-    head: [
-      [
-        'No',
-        'NIP / NIK',
-        'Nama Lengkap',
-        'Peran',
-        'Bruto',
-        'Aktif',
-        'Libur',
-        'Bentrok',
-        'Cuti',
-        'DL',
-        'Manual',
-        'Hari Netto',
-        'Keterangan',
-      ],
-    ],
-    body: evaluated.personil.map((p, idx) => {
-      const notes: string[] = [];
-      if (p.terkena_cap) notes.push(`Cap ${p.hari_bruto} hr`);
-      if (p.unresolvedOverlapCount > 0) notes.push(`${p.unresolvedOverlapCount} bentrok blm diputuskan`);
-      if (p.catatan_personil) notes.push(p.catatan_personil);
-      return [
-        String(idx + 1),
-        p.id_pegawai,
-        p.nama_tampil,
-        p.peran,
-        String(p.hari_bruto),
-        String(p.hari_kalender),
-        String(p.potong_libur),
-        String(p.potong_tumpang_tindih),
-        String(p.potong_cuti),
-        String(p.potong_dinas_luar),
-        String(p.potong_manual),
-        String(p.hari_netto),
-        notes.join(' · ') || '-',
-      ];
-    }),
-    foot: [
-      [
-        '',
-        '',
-        'TOTAL',
-        '',
-        String(t.hari_bruto),
-        String(t.hari_kalender),
-        String(t.potong_libur),
-        String(t.potong_tumpang_tindih),
-        String(t.potong_cuti),
-        String(t.potong_dinas_luar),
-        String(t.potong_manual),
-        String(t.hari_netto),
-        '',
-      ],
-    ],
-    styles: { fontSize: 7.5, cellPadding: 4, valign: 'middle' },
-    headStyles: { fillColor: [15, 41, 66], textColor: 255, fontStyle: 'bold' },
-    footStyles: { fillColor: [241, 245, 249], textColor: [15, 41, 66], fontStyle: 'bold' },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 26 },
-      4: { halign: 'center', cellWidth: 34 },
-      5: { halign: 'center', cellWidth: 34 },
-      6: { halign: 'center', cellWidth: 34 },
-      7: { halign: 'center', cellWidth: 42 },
-      8: { halign: 'center', cellWidth: 32 },
-      9: { halign: 'center', cellWidth: 30 },
-      10: { halign: 'center', cellWidth: 38 },
-      11: { halign: 'center', cellWidth: 48, fontStyle: 'bold' },
-    },
+  const redSet = new Set(evaluated.redDateSet);
+  const allDates = evaluated.calendarDates;
+  const maxColsPerBlock = allDates.length > 24 ? 22 : Math.max(1, allDates.length);
+  const chunks: { startIdx: number; dates: string[] }[] = [];
+  for (let i = 0; i < allDates.length; i += maxColsPerBlock) {
+    chunks.push({ startIdx: i, dates: allDates.slice(i, i + maxColsPerBlock) });
+  }
+  if (chunks.length === 0) {
+    chunks.push({ startIdx: 0, dates: [] });
+  }
+
+  const noW = 28;
+  const nameW = 210;
+  const uhW = 46;
+  const availDatesW = usableW - noW - nameW - uhW;
+  const borderRgb: [number, number, number] = [30, 41, 59];
+
+  const drawChunkHeader = (chunkDates: string[], startY: number): number => {
+    const dayW = chunkDates.length > 0 ? availDatesW / chunkDates.length : availDatesW;
+    const months = groupDatesByMonth(chunkDates);
+
+    // Month header row
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    let mx = marginX + noW + nameW;
+    for (const mg of months) {
+      const spanW = mg.count * dayW;
+      doc.text(mg.monthLabel, mx + spanW / 2, startY + 11, { align: 'center' });
+      mx += spanW;
+    }
+
+    const rowY = startY + 18;
+    const hdrH = 26;
+    doc.setDrawColor(...borderRgb);
+    doc.setLineWidth(0.75);
+
+    // NO
+    doc.setFillColor(255, 255, 255);
+    doc.rect(marginX, rowY, noW, hdrH, 'FD');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('NO', marginX + noW / 2, rowY + hdrH / 2 + 3, { align: 'center' });
+
+    // NAMA / NIP
+    doc.rect(marginX + noW, rowY, nameW, hdrH, 'FD');
+    doc.text('NAMA / NIP', marginX + noW + 8, rowY + hdrH / 2 + 3);
+
+    // Date headers
+    chunkDates.forEach((iso, idx) => {
+      const dx = marginX + noW + nameW + idx * dayW;
+      doc.rect(dx, rowY, dayW, hdrH, 'FD');
+      if (redSet.has(iso)) doc.setTextColor(220, 38, 38);
+      else doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(chunkDates.length > 18 ? 7.5 : 9);
+      doc.text(String(Number(iso.slice(8, 10))), dx + dayW / 2, rowY + hdrH / 2 + 3, {
+        align: 'center',
+      });
+    });
+
+    // Jml UH
+    const uhX = marginX + noW + nameW + availDatesW;
+    doc.setTextColor(15, 23, 42);
+    doc.rect(uhX, rowY, uhW, hdrH, 'FD');
+    doc.setFontSize(8);
+    doc.text('Jml UH', uhX + uhW / 2, rowY + hdrH / 2 + 3, { align: 'center' });
+
+    return rowY + hdrH;
+  };
+
+  chunks.forEach((chunk, cIdx) => {
+    if (cIdx > 0) {
+      if (y + 90 > bottomLimit) {
+        drawFooter();
+        doc.addPage();
+        y = 32;
+      } else {
+        y += 14;
+      }
+      doc.setFontSize(7.5);
+      doc.setFont('helvetica', 'italic');
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Lanjutan Gantt Chart (Bagian ${cIdx + 1}/${chunks.length})`, marginX, y);
+      y += 8;
+    }
+
+    const dayW = chunk.dates.length > 0 ? availDatesW / chunk.dates.length : availDatesW;
+    y = drawChunkHeader(chunk.dates, y);
+
+    evaluated.personil.forEach((p, pIdx) => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      const nameLines = doc.splitTextToSize(p.nama_tampil, nameW - 14) as string[];
+      const rowH = Math.max(28, nameLines.length * 10 + 16);
+
+      if (y + rowH > bottomLimit) {
+        drawFooter();
+        doc.addPage();
+        y = drawChunkHeader(chunk.dates, 30);
+      }
+
+      doc.setDrawColor(...borderRgb);
+      doc.setLineWidth(0.6);
+
+      // NO
+      doc.setFillColor(255, 255, 255);
+      doc.rect(marginX, y, noW, rowH, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(pIdx + 1), marginX + noW / 2, y + rowH / 2 + 3, { align: 'center' });
+
+      // Name (bold + underline) + NIP/NIK
+      doc.rect(marginX + noW, y, nameW, rowH, 'FD');
+      const totalTextH = nameLines.length * 10 + 10;
+      let textY = y + (rowH - totalTextH) / 2 + 8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(15, 23, 42);
+      for (const line of nameLines) {
+        const tx = marginX + noW + 7;
+        doc.text(line, tx, textY);
+        const tw = doc.getTextWidth(line);
+        doc.setLineWidth(0.45);
+        doc.line(tx, textY + 1.5, tx + tw, textY + 1.5);
+        textY += 10;
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(51, 65, 85);
+      doc.text(`${p.jenis_id}. ${p.id_pegawai}`, marginX + noW + 7, textY);
+
+      // Date cells
+      doc.setLineWidth(0.6);
+      chunk.dates.forEach((_, dOffset) => {
+        const dayObj = p.days[chunk.startIdx + dOffset];
+        const colorSpec = GANTT_COLORS[dayObj?.ganttColor ?? 'kosong'];
+        const dx = marginX + noW + nameW + dOffset * dayW;
+        doc.setFillColor(...colorSpec.rgb);
+        doc.rect(dx, y, dayW, rowH, 'FD');
+      });
+
+      // Jml UH
+      const uhX = marginX + noW + nameW + availDatesW;
+      doc.setFillColor(255, 255, 255);
+      doc.rect(uhX, y, uhW, rowH, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(p.hari_netto), uhX + uhW / 2, y + rowH / 2 + 3, { align: 'center' });
+
+      y += rowH;
+    });
+
+    // TOTAL row on final chunk
+    if (cIdx === chunks.length - 1) {
+      const totalH = 22;
+      if (y + totalH > bottomLimit) {
+        drawFooter();
+        doc.addPage();
+        y = 32;
+      }
+      doc.setDrawColor(...borderRgb);
+      doc.setLineWidth(0.75);
+      doc.setFillColor(241, 245, 249);
+      doc.rect(marginX, y, noW + nameW + availDatesW, totalH, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 41, 66);
+      doc.text('TOTAL', marginX + noW + nameW + availDatesW - 10, y + totalH / 2 + 3, {
+        align: 'right',
+      });
+      const uhX = marginX + noW + nameW + availDatesW;
+      doc.rect(uhX, y, uhW, totalH, 'FD');
+      doc.text(String(evaluated.totals.hari_netto), uhX + uhW / 2, y + totalH / 2 + 3, {
+        align: 'center',
+      });
+      y += totalH;
+    }
   });
 
-  // Rincian potongan per tanggal bila ada
-  const deductedRows: string[][] = [];
-  let seq = 1;
-  for (const p of evaluated.personil) {
-    for (const d of p.days) {
-      if (!d.isDeducted) continue;
-      const reason =
-        d.factors.length > 0
-          ? d.factors.map((f) => `${f.label}: ${f.detail}`).join(' | ')
-          : 'Potongan manual oleh Admin';
-      deductedRows.push([
-        String(seq),
-        p.nama_tampil,
-        formatTanggalDmy(d.tanggal),
-        categoryLabel(d.effectiveCategory),
-        reason,
-      ]);
-      seq += 1;
-    }
+  // Legenda 4 warna persis seperti gambar contoh
+  const legendBoxH = 18;
+  const legendTotalH = GANTT_LEGEND_ITEMS.length * legendBoxH + 14;
+  if (y + legendTotalH > bottomLimit) {
+    drawFooter();
+    doc.addPage();
+    y = 36;
+  } else {
+    y += 18;
   }
 
-  const docAny = doc as unknown as { lastAutoTable?: { finalY?: number } };
-  let nextY = (docAny.lastAutoTable?.finalY ?? y + 60) + 18;
+  const legendX = Math.max(marginX, pageW - marginX - 310);
+  const swatchW = 48;
+  doc.setDrawColor(...borderRgb);
+  doc.setLineWidth(0.6);
 
-  if (deductedRows.length > 0) {
-    if (nextY > doc.internal.pageSize.getHeight() - 100) {
-      doc.addPage();
-      nextY = 40;
-    }
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 41, 66);
-    doc.text('Lampiran Rincian Tanggal yang Dikurangkan', 40, nextY);
+  GANTT_LEGEND_ITEMS.forEach((key, idx) => {
+    const spec = GANTT_COLORS[key];
+    const ly = y + idx * legendBoxH;
+    doc.setFillColor(...spec.rgb);
+    doc.rect(legendX, ly, swatchW, legendBoxH, 'FD');
 
-    autoTable(doc, {
-      startY: nextY + 8,
-      head: [['No', 'Nama Lengkap', 'Tanggal', 'Kategori', 'Alasan / Referensi']],
-      body: deductedRows,
-      styles: { fontSize: 7.5, cellPadding: 4, valign: 'top' },
-      headStyles: { fillColor: [51, 65, 85], textColor: 255, fontStyle: 'bold' },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: 28 },
-        2: { halign: 'center', cellWidth: 68 },
-        3: { cellWidth: 96 },
-      },
-    });
-    nextY = (docAny.lastAutoTable?.finalY ?? nextY + 40) + 16;
-  }
+    doc.setFillColor(255, 255, 255);
+    doc.rect(legendX + swatchW, ly, 262, legendBoxH, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(30, 41, 59);
+    doc.text(spec.label, legendX + swatchW + 8, ly + legendBoxH / 2 + 2.8);
+  });
 
-  // Footer tanpa blok tanda tangan (sesuai permintaan user)
-  const footerY = Math.min(doc.internal.pageSize.getHeight() - 24, Math.max(nextY + 8, doc.internal.pageSize.getHeight() - 24));
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    `Dicetak dari Aplikasi Monitoring Surat Tugas · Bontang, ${formatTanggalDmy(todayJakartaIso())}`,
-    40,
-    footerY
-  );
-
+  drawFooter();
   doc.save(outName);
 }

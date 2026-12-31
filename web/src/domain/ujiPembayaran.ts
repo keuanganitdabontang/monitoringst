@@ -1,6 +1,7 @@
 import type {
   DateOverrideAction,
   HariLibur,
+  JenisId,
   Ketidakhadiran,
   Pegawai,
   Penugasan,
@@ -10,9 +11,22 @@ import type {
   UjiPembayaranRecord,
 } from '../types/models';
 import { getHariAktif } from './hariAktif';
-import { formatTanggalDmy, isValidIsoDate, isoToUtcDay, utcDayToIso } from './tanggal';
+import {
+  formatTanggalDmy,
+  isValidIsoDate,
+  isoToUtcDay,
+  isWeekendIso,
+  NAMA_BULAN_PANJANG,
+  utcDayToIso,
+} from './tanggal';
 
-export type DayFactorKind = 'libur' | 'cuti' | 'dinas_luar' | 'overlap_paid' | 'overlap_unpaid';
+export type DayFactorKind =
+  | 'weekend'
+  | 'libur'
+  | 'cuti'
+  | 'dinas_luar'
+  | 'overlap_paid'
+  | 'overlap_unpaid';
 
 export interface DayFactor {
   kind: DayFactorKind;
@@ -23,24 +37,105 @@ export interface DayFactor {
 
 export type EffectiveDayCategory =
   | 'paid'
+  | 'weekend'
   | 'libur'
   | 'cuti'
   | 'dinas_luar'
   | 'tumpang_tindih'
   | 'manual';
 
+export type GanttCellColor =
+  | 'normal_uh'
+  | 'holiday_uh'
+  | 'tidak_hadir'
+  | 'double_penugasan'
+  | 'kosong';
+
+export const GANTT_COLORS: Record<
+  GanttCellColor,
+  { hex: string; argb: string; rgb: [number, number, number]; label: string }
+> = {
+  normal_uh: {
+    hex: '#7CC8F8',
+    argb: 'FF7CC8F8',
+    rgb: [124, 200, 248],
+    label: 'Normal, terhitung UH',
+  },
+  tidak_hadir: {
+    hex: '#FACC48',
+    argb: 'FFFACC48',
+    rgb: [250, 204, 72],
+    label: 'Tidak Hadir Kantor (Cuti / Dinas Luar)',
+  },
+  double_penugasan: {
+    hex: '#F87171',
+    argb: 'FFF87171',
+    rgb: [248, 113, 113],
+    label: 'Double Penugasan',
+  },
+  holiday_uh: {
+    hex: '#BCE0B3',
+    argb: 'FFBCE0B3',
+    rgb: [188, 224, 179],
+    label: 'terhitung UH, penugasan ditanggal merah/hari libur',
+  },
+  kosong: {
+    hex: '#FFFFFF',
+    argb: 'FFFFFFFF',
+    rgb: [255, 255, 255],
+    label: 'Tidak dihitung UH',
+  },
+};
+
+export const GANTT_LEGEND_ITEMS: readonly GanttCellColor[] = [
+  'normal_uh',
+  'tidak_hadir',
+  'double_penugasan',
+  'holiday_uh',
+];
+
+export interface MonthGroup {
+  key: string;
+  monthLabel: string;
+  count: number;
+}
+
+export function groupDatesByMonth(dates: string[]): MonthGroup[] {
+  const groups: MonthGroup[] = [];
+  for (const iso of dates) {
+    if (!isValidIsoDate(iso)) continue;
+    const year = iso.slice(0, 4);
+    const monthIdx = Math.max(0, Math.min(11, Number(iso.slice(5, 7)) - 1));
+    const key = `${year}-${iso.slice(5, 7)}`;
+    const monthLabel = NAMA_BULAN_PANJANG[monthIdx].toUpperCase();
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.count += 1;
+    } else {
+      groups.push({ key, monthLabel, count: 1 });
+    }
+  }
+  return groups;
+}
+
 export interface EvaluatedDay {
   tanggal: string;
+  isWeekend: boolean;
+  isHoliday: boolean;
+  isRedDate: boolean;
   factors: DayFactor[];
   primaryKind: DayFactorKind | 'normal';
   defaultDeduct: boolean;
   isDeducted: boolean;
   override?: DateOverrideAction;
   effectiveCategory: EffectiveDayCategory;
+  ganttColor: GanttCellColor;
 }
 
 export interface EvaluatedPersonilPembayaran {
   id_pegawai: string;
+  jenis_id: JenisId;
+  urutan: number;
   nama_snapshot: string;
   nama_tampil: string;
   peran: string;
@@ -65,6 +160,9 @@ export interface EvaluatedPersonilPembayaran {
 export interface EvaluatedSuratPembayaran {
   surat: SuratTugas;
   status: StatusUjiPembayaran;
+  calendarDates: string[];
+  redDateSet: string[];
+  holidayByDate: Record<string, HariLibur>;
   personil: EvaluatedPersonilPembayaran[];
   totals: {
     hari_bruto: number;
@@ -92,7 +190,14 @@ export interface EvaluateSuratPembayaranParams {
   catatanByPegawai?: Record<string, string>;
 }
 
-const PRIORITY: DayFactorKind[] = ['libur', 'cuti', 'dinas_luar', 'overlap_paid', 'overlap_unpaid'];
+const PRIORITY: DayFactorKind[] = [
+  'weekend',
+  'libur',
+  'cuti',
+  'dinas_luar',
+  'overlap_paid',
+  'overlap_unpaid',
+];
 
 function expandRangeIso(mulai: string, selesai: string): string[] {
   if (!isValidIsoDate(mulai) || !isValidIsoDate(selesai)) return [];
@@ -114,6 +219,7 @@ function pickPrimaryKind(factors: DayFactor[]): DayFactorKind | 'normal' {
 }
 
 function categoryForDeducted(primaryKind: DayFactorKind | 'normal'): EffectiveDayCategory {
+  if (primaryKind === 'weekend') return 'weekend';
   if (primaryKind === 'libur') return 'libur';
   if (primaryKind === 'cuti') return 'cuti';
   if (primaryKind === 'dinas_luar') return 'dinas_luar';
@@ -122,11 +228,14 @@ function categoryForDeducted(primaryKind: DayFactorKind | 'normal'): EffectiveDa
 }
 
 /**
- * Menghitung hari netto pembayaran per personil pada 1 Surat Tugas:
- * - Hari Libur hanya memotong otomatis pada surat bertipe 'kerja' (tidak pada 'kalender').
- * - Satu tanggal tidak pernah memotong lebih dari 1 hari (prioritas: libur > cuti > dinas_luar > overlap_paid > overlap_unpaid).
- * - Tumpang tindih dengan surat yang sudah 'dibayar' otomatis dikurangkan hanya pada tanggal yang dibayarkan di surat lawan.
- * - Tumpang tindih dengan surat yang belum 'dibayar' ditandai 'overlap_unpaid' (tidak dipotong otomatis, menunggu pilihan Admin).
+ * Menghitung hari netto pembayaran per personil pada 1 Surat Tugas dengan tampilan Gantt Chart kalender penuh:
+ * - Seluruh tanggal kalender dari tanggal_mulai s.d. tanggal_selesai ditampilkan.
+ * - Tanggal merah (Sabtu/Minggu atau hari libur nasional/cuti bersama) ditandai isRedDate = true.
+ * - Pada ST 'kerja': akhir pekan dan hari libur nasional tidak dihitung UH otomatis (bisa di-override bayar -> holiday_uh Hijau Muda).
+ * - Pada ST 'kalender': akhir pekan dan hari libur nasional terhitung UH otomatis (holiday_uh Hijau Muda) kecuali ada Cuti/DL/Bentrok.
+ * - Satu tanggal tidak pernah memotong lebih dari 1 hari (prioritas: weekend > libur > cuti > dinas_luar > overlap_paid > overlap_unpaid).
+ * - Tumpang tindih dengan ST yang sudah 'dibayar' otomatis memotong tanggal yang dibayarkan di surat lawan (double_penugasan Merah).
+ * - Tumpang tindih dengan ST yang belum 'dibayar' ditandai 'overlap_unpaid' (tidak dipotong otomatis, menunggu pilihan Admin).
  * - Hari netto dibatasi maksimal sebesar hari_bruto tertulis personil (cap).
  */
 export function evaluateSuratPembayaran(
@@ -145,13 +254,24 @@ export function evaluateSuratPembayaran(
     catatanByPegawai = {},
   } = params;
 
+  const calendarDates = expandRangeIso(surat.tanggal_mulai, surat.tanggal_selesai);
   const activeDates = getHariAktif(surat.tanggal_mulai, surat.tanggal_selesai, surat.satuan_hari);
   const activeDateSet = new Set(activeDates);
 
-  const liburByDate = new Map<string, HariLibur>();
-  if (surat.satuan_hari === 'kerja') {
-    for (const h of hariLibur) {
-      if (activeDateSet.has(h.tanggal)) liburByDate.set(h.tanggal, h);
+  const holidayMap = new Map<string, HariLibur>();
+  const holidayByDateRecord: Record<string, HariLibur> = {};
+  const calendarDateSet = new Set(calendarDates);
+  for (const h of hariLibur) {
+    if (calendarDateSet.has(h.tanggal)) {
+      holidayMap.set(h.tanggal, h);
+      holidayByDateRecord[h.tanggal] = h;
+    }
+  }
+
+  const redDateList: string[] = [];
+  for (const tgl of calendarDates) {
+    if (isWeekendIso(tgl) || holidayMap.has(tgl)) {
+      redDateList.push(tgl);
     }
   }
 
@@ -172,7 +292,6 @@ export function evaluateSuratPembayaran(
   for (const pg of allPenugasan) {
     const otherSurat = activeSuratMap.get(pg.surat_id);
     if (!otherSurat) continue;
-    // Quick prefilter: rentang tanggal tidak beririsan
     if (otherSurat.tanggal_selesai < surat.tanggal_mulai || otherSurat.tanggal_mulai > surat.tanggal_selesai) {
       continue;
     }
@@ -193,26 +312,43 @@ export function evaluateSuratPembayaran(
 
   const sortedPersonil = [...penugasanSurat].sort((a, b) => a.urutan - b.urutan);
 
-  const personilResults: EvaluatedPersonilPembayaran[] = sortedPersonil.map((pg) => {
+  const personilResults: EvaluatedPersonilPembayaran[] = sortedPersonil.map((pg, idx) => {
     const factorsByDate = new Map<string, DayFactor[]>();
-    const addFactor = (tgl: string, factor: DayFactor) => {
-      if (!activeDateSet.has(tgl)) return;
+    const addRawFactor = (tgl: string, factor: DayFactor) => {
       const list = factorsByDate.get(tgl);
       if (list) list.push(factor);
       else factorsByDate.set(tgl, [factor]);
     };
+    const addActiveFactor = (tgl: string, factor: DayFactor) => {
+      if (!activeDateSet.has(tgl)) return;
+      addRawFactor(tgl, factor);
+    };
 
-    // 1. Hari libur nasional / cuti bersama (khusus satuan kerja)
-    for (const [tgl, h] of liburByDate.entries()) {
-      addFactor(tgl, {
-        kind: 'libur',
-        label: h.jenis === 'cuti_bersama' ? 'Cuti Bersama' : 'Libur Nasional',
-        detail: h.nama,
-        refId: tgl,
-      });
+    // 1. Akhir pekan & Hari libur nasional / cuti bersama pada ST 'kerja'
+    if (surat.satuan_hari === 'kerja') {
+      for (const tgl of calendarDates) {
+        if (isWeekendIso(tgl)) {
+          addRawFactor(tgl, {
+            kind: 'weekend',
+            label: 'Akhir Pekan',
+            detail: 'Sabtu/Minggu (ST Hari Kerja)',
+            refId: tgl,
+          });
+        } else {
+          const h = holidayMap.get(tgl);
+          if (h) {
+            addRawFactor(tgl, {
+              kind: 'libur',
+              label: h.jenis === 'cuti_bersama' ? 'Cuti Bersama' : 'Libur Nasional',
+              detail: h.nama,
+              refId: tgl,
+            });
+          }
+        }
+      }
     }
 
-    // 2. Cuti & Dinas Luar Kota milik pegawai
+    // 2. Cuti & Dinas Luar Kota milik pegawai (hanya pada tanggal aktif ST)
     const pegAbsences = absenceByPegawai.get(pg.id_pegawai) ?? [];
     for (const abs of pegAbsences) {
       const dates = expandRangeIso(abs.tanggal_mulai, abs.tanggal_selesai);
@@ -221,7 +357,7 @@ export function evaluateSuratPembayaran(
       if (abs.keterangan) detailParts.push(abs.keterangan);
       if (abs.nomor_referensi) detailParts.push(`Ref: ${abs.nomor_referensi}`);
       for (const d of dates) {
-        addFactor(d, {
+        addActiveFactor(d, {
           kind: isDl ? 'dinas_luar' : 'cuti',
           label: isDl ? 'Dinas Luar' : 'Cuti',
           detail: detailParts.join(' · '),
@@ -230,7 +366,7 @@ export function evaluateSuratPembayaran(
       }
     }
 
-    // 3. Tumpang tindih surat tugas lain
+    // 3. Tumpang tindih surat tugas lain (hanya pada tanggal aktif ST)
     const peerList = otherPgByPegawai.get(pg.id_pegawai) ?? [];
     for (const { surat: otherSurat } of peerList) {
       const otherUji = ujiBySuratId.get(otherSurat.id);
@@ -253,7 +389,7 @@ export function evaluateSuratPembayaran(
           ? ` (dibayar ${formatTanggalDmy(otherUji.tanggal_bayar)})`
           : ' (sudah dibayar)';
         for (const d of paidDates) {
-          addFactor(d, {
+          addActiveFactor(d, {
             kind: 'overlap_paid',
             label: 'Bentrok (Dibayar)',
             detail: `${otherSurat.nomor_surat}${tglBayarInfo}`,
@@ -267,7 +403,7 @@ export function evaluateSuratPembayaran(
           otherSurat.satuan_hari
         );
         for (const d of otherActive) {
-          addFactor(d, {
+          addActiveFactor(d, {
             kind: 'overlap_unpaid',
             label: 'Bentrok (Belum Dibayar)',
             detail: `${otherSurat.nomor_surat} (status: ${otherUji?.status === 'draft' ? 'Draft Uji' : 'Belum Diuji'})`,
@@ -286,10 +422,14 @@ export function evaluateSuratPembayaran(
     let unresolvedOverlapCount = 0;
     const nonDeductedDates: string[] = [];
 
-    const days: EvaluatedDay[] = activeDates.map((tgl) => {
+    const draftDays: Omit<EvaluatedDay, 'ganttColor'>[] = calendarDates.map((tgl) => {
+      const isWeekend = isWeekendIso(tgl);
+      const isHoliday = holidayMap.has(tgl);
+      const isRedDate = isWeekend || isHoliday;
       const factors = factorsByDate.get(tgl) ?? [];
       const primaryKind = pickPrimaryKind(factors);
       const defaultDeduct =
+        primaryKind === 'weekend' ||
         primaryKind === 'libur' ||
         primaryKind === 'cuti' ||
         primaryKind === 'dinas_luar' ||
@@ -308,13 +448,16 @@ export function evaluateSuratPembayaran(
         else if (effectiveCategory === 'cuti') potong_cuti += 1;
         else if (effectiveCategory === 'dinas_luar') potong_dinas_luar += 1;
         else if (effectiveCategory === 'tumpang_tindih') potong_tumpang_tindih += 1;
-        else potong_manual += 1;
+        else if (effectiveCategory === 'manual') potong_manual += 1;
       } else {
         nonDeductedDates.push(tgl);
       }
 
       return {
         tanggal: tgl,
+        isWeekend,
+        isHoliday,
+        isRedDate,
         factors,
         primaryKind,
         defaultDeduct,
@@ -327,14 +470,35 @@ export function evaluateSuratPembayaran(
     const total_potongan =
       potong_libur + potong_tumpang_tindih + potong_cuti + potong_dinas_luar + potong_manual;
     const hari_bruto = pg.jumlah_hari > 0 ? pg.jumlah_hari : surat.jumlah_hari;
-    const hari_efektif_kalender = activeDates.length - total_potongan;
+    const hari_efektif_kalender = nonDeductedDates.length;
     const hari_netto = Math.max(0, Math.min(hari_bruto, hari_efektif_kalender));
     const terkena_cap = hari_efektif_kalender > hari_bruto;
     const tanggal_dibayar = nonDeductedDates.slice(0, hari_netto);
+    const paidDateSet = new Set(tanggal_dibayar);
+
+    const days: EvaluatedDay[] = draftDays.map((d) => {
+      let ganttColor: GanttCellColor = 'kosong';
+      if (!d.isDeducted && paidDateSet.has(d.tanggal)) {
+        ganttColor = d.isRedDate ? 'holiday_uh' : 'normal_uh';
+      } else if (
+        d.isDeducted &&
+        (d.effectiveCategory === 'cuti' || d.effectiveCategory === 'dinas_luar')
+      ) {
+        ganttColor = 'tidak_hadir';
+      } else if (d.isDeducted && d.effectiveCategory === 'tumpang_tindih') {
+        ganttColor = 'double_penugasan';
+      }
+      return { ...d, ganttColor };
+    });
+
     const master = pegawaiById.get(pg.id_pegawai);
+    const digitsOnly = String(pg.id_pegawai || '').replace(/\D/g, '');
+    const jenis_id: JenisId = master?.jenis_id || (digitsOnly.length === 16 ? 'NIK' : 'NIP');
 
     return {
       id_pegawai: pg.id_pegawai,
+      jenis_id,
+      urutan: pg.urutan || idx + 1,
       nama_snapshot: pg.nama_snapshot,
       nama_tampil: master?.nama_lengkap || pg.nama_snapshot || pg.id_pegawai,
       peran: pg.peran,
@@ -385,6 +549,9 @@ export function evaluateSuratPembayaran(
   return {
     surat,
     status,
+    calendarDates,
+    redDateSet: redDateList,
+    holidayByDate: holidayByDateRecord,
     personil: personilResults,
     totals,
   };

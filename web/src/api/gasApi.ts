@@ -205,5 +205,16 @@ export function createGasApi(apiUrl: string) {
         data,
       });
     },
+
+    async deleteUjiPembayaran(
+      token: string,
+      suratId: string
+    ): Promise<ApiResponse<{ surat_id: string; deleted?: boolean }>> {
+      return postGas<{ surat_id: string; deleted?: boolean }>(baseUrl, {
+        action: 'deleteUjiPembayaran',
+        token,
+        surat_id: suratId,
+      });
+    },
   };
 }

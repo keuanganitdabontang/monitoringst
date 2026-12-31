@@ -7,7 +7,13 @@ import type {
   SuratTugas,
   UjiPembayaranRecord,
 } from '../../types/models';
-import { evaluateSuratPembayaran, toUjiPembayaranDetail } from '../ujiPembayaran';
+import { buildGanttXlsxBytes } from '../../utils/xlsxWriter';
+import {
+  evaluateSuratPembayaran,
+  GANTT_COLORS,
+  groupDatesByMonth,
+  toUjiPembayaranDetail,
+} from '../ujiPembayaran';
 
 const peg1: Pegawai = {
   id_pegawai: '198506152010012011',
@@ -388,5 +394,167 @@ describe('ujiPembayaran domain engine', () => {
     const detail = toUjiPembayaranDetail(overridden);
     expect(detail.personil[0].catatan_personil).toBe('Disesuaikan');
     expect(detail.personil[0].tanggal_dibayar).toHaveLength(3);
+  });
+
+  it('classifies full calendar Gantt colors for kerja ST including weekend pay override', () => {
+    const sKerja = makeSurat({
+      id: 's-gantt-kerja',
+      nomor_surat: '700/040-2026/ITDA.01',
+      tanggal_mulai: '2026-07-13', // Senin
+      tanggal_selesai: '2026-07-19', // Minggu (7 kalender, 5 kerja)
+      satuan_hari: 'kerja',
+      jumlah_hari: 6, // beri ruang 1 hari override Sabtu agar tidak terkena cap
+    });
+    const p1 = makePenugasan('p-gk', 's-gantt-kerja', 6);
+    const libur: HariLibur[] = [
+      { tanggal: '2026-07-15', nama: 'Libur Tengah Pekan', jenis: 'libur_nasional' },
+    ];
+    const abs: Ketidakhadiran[] = [
+      {
+        id: 'k-cuti',
+        id_pegawai: peg1.id_pegawai,
+        kategori: 'cuti',
+        jenis: 'Cuti Tahunan',
+        tanggal_mulai: '2026-07-16', // Kamis -> tidak_hadir
+        tanggal_selesai: '2026-07-19', // Minggu -> weekend tetap diabaikan
+        nomor_referensi: '',
+        keterangan: '',
+      },
+    ];
+
+    const res = evaluateSuratPembayaran({
+      surat: sKerja,
+      penugasanSurat: [p1],
+      allSurats: [sKerja],
+      allPenugasan: [p1],
+      pegawaiById,
+      ketidakhadiran: abs,
+      hariLibur: libur,
+      ujiPembayaranList: [],
+      overridesByPegawai: {
+        [peg1.id_pegawai]: {
+          '2026-07-18': 'pay', // Sabtu di-override bayar -> holiday_uh
+        },
+      },
+    });
+
+    expect(res.calendarDates).toHaveLength(7);
+    expect(res.personil[0].hari_kalender).toBe(5);
+    const byDate = new Map(res.personil[0].days.map((d) => [d.tanggal, d]));
+    expect(byDate.get('2026-07-13')?.ganttColor).toBe('normal_uh');
+    expect(byDate.get('2026-07-15')?.ganttColor).toBe('kosong');
+    expect(byDate.get('2026-07-15')?.isRedDate).toBe(true);
+    expect(byDate.get('2026-07-16')?.ganttColor).toBe('tidak_hadir');
+    expect(byDate.get('2026-07-18')?.isRedDate).toBe(true);
+    expect(byDate.get('2026-07-18')?.ganttColor).toBe('holiday_uh');
+    expect(byDate.get('2026-07-19')?.isRedDate).toBe(true);
+    expect(byDate.get('2026-07-19')?.ganttColor).toBe('kosong');
+    expect(byDate.get('2026-07-19')?.factors.some((f) => f.kind === 'cuti')).toBe(false);
+    expect(res.totals.hari_netto).toBe(3); // 13, 14, 18
+  });
+
+  it('classifies kalender ST colors automatically, groups cross-month dates, and builds valid Gantt XLSX bytes', () => {
+    const sKal = makeSurat({
+      id: 's-gantt-kal',
+      nomor_surat: '700/041-2026/ITDA.01',
+      tanggal_mulai: '2026-12-23', // Rabu
+      tanggal_selesai: '2026-12-27', // Minggu (5 hari kalender)
+      satuan_hari: 'kalender',
+      jumlah_hari: 5,
+    });
+    const sPaid = makeSurat({
+      id: 's-gantt-paid',
+      nomor_surat: '700/039-2026/ITDA.01',
+      tanggal_mulai: '2026-12-26', // Sabtu
+      tanggal_selesai: '2026-12-26',
+      satuan_hari: 'kalender',
+      jumlah_hari: 1,
+    });
+    const pKal = makePenugasan('p-kal', 's-gantt-kal', 5);
+    const pPaid = makePenugasan('p-paid', 's-gantt-paid', 1);
+    const libur: HariLibur[] = [
+      { tanggal: '2026-12-24', nama: 'Cuti Bersama Natal', jenis: 'cuti_bersama' },
+      { tanggal: '2026-12-25', nama: 'Hari Raya Natal', jenis: 'libur_nasional' },
+    ];
+    const abs: Ketidakhadiran[] = [
+      {
+        id: 'k-dl',
+        id_pegawai: peg1.id_pegawai,
+        kategori: 'dinas_luar',
+        jenis: 'Dinas Luar Kota',
+        tanggal_mulai: '2026-12-24',
+        tanggal_selesai: '2026-12-24',
+        nomor_referensi: '',
+        keterangan: 'Samarinda',
+      },
+    ];
+    const ujiPaid: UjiPembayaranRecord = {
+      surat_id: 's-gantt-paid',
+      nomor_surat: sPaid.nomor_surat,
+      status: 'dibayar',
+      tanggal_bayar: '2026-12-28',
+      catatan: '',
+      updated_at: '2026-12-28T08:00:00Z',
+      detail: {
+        personil: [
+          {
+            id_pegawai: peg1.id_pegawai,
+            nama_snapshot: peg1.nama_lengkap,
+            peran: 'Ketua Tim',
+            hari_bruto: 1,
+            hari_kalender: 1,
+            potong_libur: 0,
+            potong_tumpang_tindih: 0,
+            potong_cuti: 0,
+            potong_dinas_luar: 0,
+            potong_manual: 0,
+            hari_netto: 1,
+            terkena_cap: false,
+            tanggal_dibayar: ['2026-12-26'],
+            overrides: {},
+          },
+        ],
+      },
+    };
+
+    const res = evaluateSuratPembayaran({
+      surat: sKal,
+      penugasanSurat: [pKal],
+      allSurats: [sKal, sPaid],
+      allPenugasan: [pKal, pPaid],
+      pegawaiById,
+      ketidakhadiran: abs,
+      hariLibur: libur,
+      ujiPembayaranList: [ujiPaid],
+    });
+
+    const byDate = new Map(res.personil[0].days.map((d) => [d.tanggal, d]));
+    expect(byDate.get('2026-12-23')?.ganttColor).toBe('normal_uh');
+    expect(byDate.get('2026-12-24')?.ganttColor).toBe('tidak_hadir');
+    expect(byDate.get('2026-12-25')?.ganttColor).toBe('holiday_uh');
+    expect(byDate.get('2026-12-26')?.ganttColor).toBe('double_penugasan');
+    expect(byDate.get('2026-12-27')?.ganttColor).toBe('holiday_uh');
+    expect(res.totals.hari_netto).toBe(3);
+
+    const groups = groupDatesByMonth(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+    expect(groups).toEqual([
+      { key: '2026-12', monthLabel: 'DESEMBER', count: 2 },
+      { key: '2027-01', monthLabel: 'JANUARI', count: 2 },
+    ]);
+
+    const xlsxBytes = buildGanttXlsxBytes(res, { tanggalBayar: '2026-12-29', catatan: 'SPM 99' });
+    expect(xlsxBytes[0]).toBe(0x50); // P
+    expect(xlsxBytes[1]).toBe(0x4b); // K
+    expect(xlsxBytes[2]).toBe(0x03);
+    expect(xlsxBytes[3]).toBe(0x04);
+    const asText = new TextDecoder().decode(xlsxBytes);
+    expect(asText).toContain('xl/styles.xml');
+    expect(asText).toContain(GANTT_COLORS.normal_uh.argb);
+    expect(asText).toContain(GANTT_COLORS.tidak_hadir.argb);
+    expect(asText).toContain(GANTT_COLORS.double_penugasan.argb);
+    expect(asText).toContain(GANTT_COLORS.holiday_uh.argb);
+    expect(asText).toContain('Tidak Hadir Kantor (Cuti / Dinas Luar)');
+    expect(asText).toContain('Double Penugasan');
+    expect(asText).toContain('DESEMBER');
   });
 });

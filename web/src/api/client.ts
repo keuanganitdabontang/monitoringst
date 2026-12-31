@@ -202,6 +202,13 @@ export const apiClient = {
     return mapOldGasPaymentError(await impl.saveUjiPembayaran(token, data));
   },
 
+  async deleteUjiPembayaran(
+    token: string,
+    suratId: string
+  ): Promise<ApiResponse<{ surat_id: string; deleted?: boolean }>> {
+    return mapOldGasPaymentError(await impl.deleteUjiPembayaran(token, suratId));
+  },
+
   login: impl.login.bind(impl),
   getSuratAdmin: impl.getSuratAdmin.bind(impl),
   saveSurat: impl.saveSurat.bind(impl),

@@ -299,5 +299,23 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
     });
     expect(reopenRes.ok).toBe(true);
     expect(reopenRes.data?.status).toBe('draft');
+
+    // deleteUjiPembayaran auth guard, reset to Belum Diuji, and idempotency
+    const unauthDelUji = await mockApi.deleteUjiPembayaran('bad-token', 'st-051');
+    expect(unauthDelUji.ok).toBe(false);
+    expect(unauthDelUji.error?.code).toBe('UNAUTHORIZED');
+
+    const beforeReset = await mockApi.getAdminPembayaranData(token);
+    const countBefore = beforeReset.data!.uji_pembayaran.length;
+    const resetRes = await mockApi.deleteUjiPembayaran(token, 'st-051');
+    expect(resetRes.ok).toBe(true);
+    expect(resetRes.data?.deleted).toBe(true);
+
+    const afterReset = await mockApi.getAdminPembayaranData(token);
+    expect(afterReset.data!.uji_pembayaran.length).toBe(countBefore - 1);
+
+    const resetAgain = await mockApi.deleteUjiPembayaran(token, 'st-051');
+    expect(resetAgain.ok).toBe(true);
+    expect(resetAgain.data?.deleted).toBe(false);
   });
 });
