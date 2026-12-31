@@ -1,4 +1,13 @@
-import type { Pegawai, Penugasan, RefUnit, RiwayatRevisi, SuratTugas } from '../types/models';
+import type {
+  HariLibur,
+  Ketidakhadiran,
+  Pegawai,
+  Penugasan,
+  RefUnit,
+  RiwayatRevisi,
+  SuratTugas,
+  UjiPembayaranRecord,
+} from '../types/models';
 
 export interface MockSuratRecord extends SuratTugas {
   is_deleted: boolean;
@@ -12,43 +21,46 @@ export interface MockDb {
   pegawai: Pegawai[];
   ref_unit: RefUnit[];
   riwayat_revisi: RiwayatRevisi[];
+  ketidakhadiran: Ketidakhadiran[];
+  hari_libur: HariLibur[];
+  uji_pembayaran: UjiPembayaranRecord[];
 }
 
 export const INITIAL_REF_UNIT: RefUnit[] = [
-  { kode_unit: 'SEKR', nama_unit: 'Sekretariat', urutan: 1, aktif: true },
-  { kode_unit: 'IRBAN1', nama_unit: 'Inspektorat Pembantu I', urutan: 2, aktif: true },
-  { kode_unit: 'IRBAN2', nama_unit: 'Inspektorat Pembantu II', urutan: 3, aktif: true },
-  { kode_unit: 'IRBAN3', nama_unit: 'Inspektorat Pembantu III', urutan: 4, aktif: true },
-  { kode_unit: 'IRBANSUS', nama_unit: 'Inspektorat Pembantu Khusus', urutan: 5, aktif: true },
+  { kode_unit: 'SEKR', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', urutan: 1, aktif: true },
+  { kode_unit: 'IRBAN1', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', urutan: 2, aktif: true },
+  { kode_unit: 'IRBAN2', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', urutan: 3, aktif: true },
+  { kode_unit: 'IRBAN3', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', urutan: 4, aktif: true },
+  { kode_unit: 'IRBANSUS', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu Khusus', urutan: 5, aktif: true },
 ];
 
 export const INITIAL_PEGAWAI: Pegawai[] = [
-  { id_pegawai: '196810291990032005', jenis_id: 'NIP', nama: 'Enik Ruswati', nama_lengkap: 'Enik Ruswati , S.E., M.M., Ak., CA, CRA, CGCAE, CFrA, CGRE', jabatan: 'Inspektur Daerah', unit: 'Sekretariat', aktif: true },
-  { id_pegawai: '197312231993011001', jenis_id: 'NIP', nama: 'Eka Dedy Anshariddin', nama_lengkap: 'Drs. Eka Dedy Anshariddin, M.Si.', jabatan: 'Sekretaris Inspektorat', unit: 'Sekretariat', aktif: true },
-  { id_pegawai: '197804122003121004', jenis_id: 'NIP', nama: 'Budi Santoso', nama_lengkap: 'Budi Santoso, S.E., M.Si., Ak.', jabatan: 'Inspektur Pembantu I', unit: 'Inspektorat Pembantu I', aktif: true },
-  { id_pegawai: '198506152010012011', jenis_id: 'NIP', nama: 'Siti Rahmawati', nama_lengkap: 'Siti Rahmawati, S.Ak., M.Ak.', jabatan: 'Auditor Ahli Madya', unit: 'Inspektorat Pembantu I', aktif: true },
-  { id_pegawai: '200004182022011003', jenis_id: 'NIP', nama: 'Fery Hakim Burhanuddin', nama_lengkap: 'Fery Hakim Burhanuddin, A.Md.Ak.', jabatan: 'Auditor Terampil', unit: 'Inspektorat Pembantu I', aktif: true },
-  { id_pegawai: '199103222015031002', jenis_id: 'NIP', nama: 'Andi Pratama', nama_lengkap: 'Andi Pratama, S.E.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu II', aktif: true },
-  { id_pegawai: '199307092018012007', jenis_id: 'NIP', nama: 'Dewi Lestari', nama_lengkap: 'Dewi Lestari, S.Ak.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu II', aktif: true },
-  { id_pegawai: '199502142019031006', jenis_id: 'NIP', nama: 'Rizky Ramadhan', nama_lengkap: 'Rizky Ramadhan, S.Kom.', jabatan: 'Pranata Komputer Ahli Pertama', unit: 'Sekretariat', aktif: true },
-  { id_pegawai: '198911032014022008', jenis_id: 'NIP', nama: 'Nurul Hidayah', nama_lengkap: 'Nurul Hidayah, S.E.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu II', aktif: true },
-  { id_pegawai: '198708252011011005', jenis_id: 'NIP', nama: 'Hendra Wijaya', nama_lengkap: 'Hendra Wijaya, S.T.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu III', aktif: true },
-  { id_pegawai: '199605182020122009', jenis_id: 'NIP', nama: 'Fitriani', nama_lengkap: 'Fitriani, A.Md.', jabatan: 'Auditor Terampil', unit: 'Inspektorat Pembantu III', aktif: true },
-  { id_pegawai: '198212102006041003', jenis_id: 'NIP', nama: 'Agus Salim', nama_lengkap: 'Agus Salim, S.Sos.', jabatan: 'PPUPD Ahli Madya', unit: 'Inspektorat Pembantu III', aktif: true },
-  { id_pegawai: '199809012022012014', jenis_id: 'NIP', nama: 'Kartika Sari', nama_lengkap: 'Kartika Sari, S.Ak.', jabatan: 'Auditor Ahli Pertama', unit: 'Inspektorat Pembantu I', aktif: true },
-  { id_pegawai: '198802202012121002', jenis_id: 'NIP', nama: 'Ahmad Fauzi', nama_lengkap: 'Ahmad Fauzi, S.E., Ak.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu II', aktif: true },
-  { id_pegawai: '199204112016022003', jenis_id: 'NIP', nama: 'Rina Marlina', nama_lengkap: 'Rina Marlina, S.E.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu III', aktif: true },
-  { id_pegawai: '199409282019031004', jenis_id: 'NIP', nama: 'Dimas Saputra', nama_lengkap: 'Dimas Saputra, S.T.', jabatan: 'Auditor Ahli Pertama', unit: 'Inspektorat Pembantu Khusus', aktif: true },
-  { id_pegawai: '198603152010011007', jenis_id: 'NIP', nama: 'Wahyu Nugroho', nama_lengkap: 'Wahyu Nugroho, S.E., M.Ak.', jabatan: 'Inspektur Pembantu Khusus', unit: 'Inspektorat Pembantu Khusus', aktif: true },
-  { id_pegawai: '199012042014032001', jenis_id: 'NIP', nama: 'Maya Puspita', nama_lengkap: 'Maya Puspita, S.E.', jabatan: 'Auditor Ahli Muda', unit: 'Inspektorat Pembantu Khusus', aktif: true },
-  { id_pegawai: '199707172021011008', jenis_id: 'NIP', nama: 'Bayu Kurniawan', nama_lengkap: 'Bayu Kurniawan, S.Ak.', jabatan: 'Auditor Ahli Pertama', unit: 'Inspektorat Pembantu Khusus', aktif: true },
-  { id_pegawai: '198405092009021001', jenis_id: 'NIP', nama: 'Taufik Hidayat', nama_lengkap: 'Taufik Hidayat, S.H.', jabatan: 'PPUPD Ahli Muda', unit: 'Inspektorat Pembantu II', aktif: true },
-  { id_pegawai: '199911222023022004', jenis_id: 'NIP', nama: 'Nadia Putri', nama_lengkap: 'Nadia Putri, S.Tr.Ak.', jabatan: 'Auditor Ahli Pertama', unit: 'Inspektorat Pembantu I', aktif: true },
+  { id_pegawai: '196810291990032005', jenis_id: 'NIP', nama: 'Enik Ruswati', nama_lengkap: 'Enik Ruswati , S.E., M.M., Ak., CA, CRA, CGCAE, CFrA, CGRE', jabatan: 'Inspektur Daerah', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', aktif: true },
+  { id_pegawai: '197312231993011001', jenis_id: 'NIP', nama: 'Eka Dedy Anshariddin', nama_lengkap: 'Drs. Eka Dedy Anshariddin, M.Si.', jabatan: 'Sekretaris Inspektorat', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', aktif: true },
+  { id_pegawai: '197804122003121004', jenis_id: 'NIP', nama: 'Budi Santoso', nama_lengkap: 'Budi Santoso, S.E., M.Si., Ak.', jabatan: 'Inspektur Pembantu I', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', aktif: true },
+  { id_pegawai: '198506152010012011', jenis_id: 'NIP', nama: 'Siti Rahmawati', nama_lengkap: 'Siti Rahmawati, S.Ak., M.Ak.', jabatan: 'Auditor Ahli Madya', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', aktif: true },
+  { id_pegawai: '200004182022011003', jenis_id: 'NIP', nama: 'Fery Hakim Burhanuddin', nama_lengkap: 'Fery Hakim Burhanuddin, A.Md.Ak.', jabatan: 'Auditor Terampil', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', aktif: true },
+  { id_pegawai: '199103222015031002', jenis_id: 'NIP', nama: 'Andi Pratama', nama_lengkap: 'Andi Pratama, S.E.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', aktif: true },
+  { id_pegawai: '199307092018012007', jenis_id: 'NIP', nama: 'Dewi Lestari', nama_lengkap: 'Dewi Lestari, S.Ak.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', aktif: true },
+  { id_pegawai: '199502142019031006', jenis_id: 'NIP', nama: 'Rizky Ramadhan', nama_lengkap: 'Rizky Ramadhan, S.Kom.', jabatan: 'Pranata Komputer Ahli Pertama', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', aktif: true },
+  { id_pegawai: '198911032014022008', jenis_id: 'NIP', nama: 'Nurul Hidayah', nama_lengkap: 'Nurul Hidayah, S.E.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', aktif: true },
+  { id_pegawai: '198708252011011005', jenis_id: 'NIP', nama: 'Hendra Wijaya', nama_lengkap: 'Hendra Wijaya, S.T.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', aktif: true },
+  { id_pegawai: '199605182020122009', jenis_id: 'NIP', nama: 'Fitriani', nama_lengkap: 'Fitriani, A.Md.', jabatan: 'Auditor Terampil', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', aktif: true },
+  { id_pegawai: '198212102006041003', jenis_id: 'NIP', nama: 'Agus Salim', nama_lengkap: 'Agus Salim, S.Sos.', jabatan: 'PPUPD Ahli Madya', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', aktif: true },
+  { id_pegawai: '199809012022012014', jenis_id: 'NIP', nama: 'Kartika Sari', nama_lengkap: 'Kartika Sari, S.Ak.', jabatan: 'Auditor Ahli Pertama', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', aktif: true },
+  { id_pegawai: '198802202012121002', jenis_id: 'NIP', nama: 'Ahmad Fauzi', nama_lengkap: 'Ahmad Fauzi, S.E., Ak.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', aktif: true },
+  { id_pegawai: '199204112016022003', jenis_id: 'NIP', nama: 'Rina Marlina', nama_lengkap: 'Rina Marlina, S.E.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', aktif: true },
+  { id_pegawai: '199409282019031004', jenis_id: 'NIP', nama: 'Dimas Saputra', nama_lengkap: 'Dimas Saputra, S.T.', jabatan: 'Auditor Ahli Pertama', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu Khusus', aktif: true },
+  { id_pegawai: '198603152010011007', jenis_id: 'NIP', nama: 'Wahyu Nugroho', nama_lengkap: 'Wahyu Nugroho, S.E., M.Ak.', jabatan: 'Inspektur Pembantu Khusus', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu Khusus', aktif: true },
+  { id_pegawai: '199012042014032001', jenis_id: 'NIP', nama: 'Maya Puspita', nama_lengkap: 'Maya Puspita, S.E.', jabatan: 'Auditor Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu Khusus', aktif: true },
+  { id_pegawai: '199707172021011008', jenis_id: 'NIP', nama: 'Bayu Kurniawan', nama_lengkap: 'Bayu Kurniawan, S.Ak.', jabatan: 'Auditor Ahli Pertama', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu Khusus', aktif: true },
+  { id_pegawai: '198405092009021001', jenis_id: 'NIP', nama: 'Taufik Hidayat', nama_lengkap: 'Taufik Hidayat, S.H.', jabatan: 'PPUPD Ahli Muda', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu II', aktif: true },
+  { id_pegawai: '199911222023022004', jenis_id: 'NIP', nama: 'Nadia Putri', nama_lengkap: 'Nadia Putri, S.Tr.Ak.', jabatan: 'Auditor Ahli Pertama', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu I', aktif: true },
   // 2 personil non-PNS dengan NIK 16 digit (input manual sesuai PRD §4.1 & v1.2)
-  { id_pegawai: '6474011203950001', jenis_id: 'NIK', nama: 'Muhammad Iqbal', nama_lengkap: 'Muhammad Iqbal, S.T.', jabatan: 'Tenaga Ahli Teknik Sipil', unit: 'Inspektorat Pembantu III', aktif: true },
-  { id_pegawai: '6474025408980002', jenis_id: 'NIK', nama: 'Putri Ayu Lestari', nama_lengkap: 'Putri Ayu Lestari, S.Psi.', jabatan: 'Staf Pendukung Administrasi', unit: 'Sekretariat', aktif: true },
+  { id_pegawai: '6474011203950001', jenis_id: 'NIK', nama: 'Muhammad Iqbal', nama_lengkap: 'Muhammad Iqbal, S.T.', jabatan: 'Tenaga Ahli Teknik Sipil', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Inspektorat Pembantu III', aktif: true },
+  { id_pegawai: '6474025408980002', jenis_id: 'NIK', nama: 'Putri Ayu Lestari', nama_lengkap: 'Putri Ayu Lestari, S.Psi.', jabatan: 'Staf Pendukung Administrasi', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', aktif: true },
   // 1 pegawai nonaktif (tetap muncul di riwayat, tidak muncul di autocomplete)
-  { id_pegawai: '197001151994031002', jenis_id: 'NIP', nama: 'H. Bambang Sutrisno', nama_lengkap: 'H. Bambang Sutrisno, S.Sos., M.Si.', jabatan: 'Auditor Ahli Madya (Pensiun)', unit: 'Sekretariat', aktif: false },
+  { id_pegawai: '197001151994031002', jenis_id: 'NIP', nama: 'H. Bambang Sutrisno', nama_lengkap: 'H. Bambang Sutrisno, S.Sos., M.Si.', jabatan: 'Auditor Ahli Madya (Pensiun)', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'Sekretariat', aktif: false },
 ];
 
 function roleFor(idx: number, total: number): string {
@@ -91,6 +103,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 12,
       revisi_ke: 0,
       sumber_input: 'pdf',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-03-16T02:00:00.000Z',
       updated_at: '2026-03-16T02:00:00.000Z',
@@ -108,6 +121,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 12,
       revisi_ke: 0,
       sumber_input: 'pdf',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-05-08T03:00:00.000Z',
       updated_at: '2026-05-08T03:00:00.000Z',
@@ -126,6 +140,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 2,
       revisi_ke: 0,
       sumber_input: 'manual',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-05-14T04:00:00.000Z',
       updated_at: '2026-05-14T04:00:00.000Z',
@@ -144,12 +159,14 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 10,
       revisi_ke: 0,
       sumber_input: 'pdf',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-07-09T02:15:00.000Z',
       updated_at: '2026-07-09T02:15:00.000Z',
       deleted_at: '',
     },
     // Sintetis: Tumpang tindih nyata dengan st-106 (20–24 Jul 2026 = 5 hari kerja)
+    // Demo override manual unit_kerja (tanpa WPJ)
     {
       id: 'st-112',
       nomor_surat: '700/112-2026/ITDA.01',
@@ -162,6 +179,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 7,
       revisi_ke: 0,
       sumber_input: 'manual',
+      unit_kerja: 'Inspektorat Pembantu Khusus',
       is_deleted: false,
       created_at: '2026-07-17T06:00:00.000Z',
       updated_at: '2026-07-17T06:00:00.000Z',
@@ -179,6 +197,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 25,
       revisi_ke: 0,
       sumber_input: 'pdf',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-08-31T01:30:00.000Z',
       updated_at: '2026-08-31T01:30:00.000Z',
@@ -196,12 +215,13 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 8,
       revisi_ke: 0,
       sumber_input: 'pdf',
+      unit_kerja: '',
       is_deleted: false,
       created_at: '2026-10-02T03:45:00.000Z',
       updated_at: '2026-10-02T03:45:00.000Z',
       deleted_at: '',
     },
-    // Sintetis: Aktif hari ini (28–31 Des 2026) termasuk 1 NIK non-PNS
+    // Sintetis: Aktif hari ini (28–31 Des 2026) termasuk 1 NIK non-PNS (override manual unit_kerja)
     {
       id: 'st-245',
       nomor_surat: '700/245-2026/ITDA.01',
@@ -214,6 +234,7 @@ export function createInitialMockDb(): MockDb {
       jumlah_hari: 4,
       revisi_ke: 0,
       sumber_input: 'manual',
+      unit_kerja: 'Inspektorat Pembantu I',
       is_deleted: false,
       created_at: '2026-12-23T05:00:00.000Z',
       updated_at: '2026-12-23T05:00:00.000Z',
@@ -241,5 +262,36 @@ export function createInitialMockDb(): MockDb {
     pegawai: INITIAL_PEGAWAI.map((p) => ({ ...p, created_at: '2026-01-05T01:00:00.000Z', updated_at: '2026-01-05T01:00:00.000Z' })),
     ref_unit: INITIAL_REF_UNIT.map((u) => ({ ...u })),
     riwayat_revisi: [],
+    ketidakhadiran: [
+      {
+        id: 'abs-demo-1',
+        id_pegawai: '198506152010012011',
+        kategori: 'cuti',
+        jenis: 'Cuti Tahunan',
+        tanggal_mulai: '2026-07-15',
+        tanggal_selesai: '2026-07-16',
+        nomor_referensi: '850/042/BKPSDM/2026',
+        keterangan: 'Keperluan keluarga',
+        created_at: '2026-07-10T02:00:00.000Z',
+        updated_at: '2026-07-10T02:00:00.000Z',
+      },
+      {
+        id: 'abs-demo-2',
+        id_pegawai: '200004182022011003',
+        kategori: 'dinas_luar',
+        jenis: 'Dinas Luar Kota',
+        tanggal_mulai: '2026-07-20',
+        tanggal_selesai: '2026-07-21',
+        nomor_referensi: '094/118/ITDA/2026',
+        keterangan: 'Koordinasi BPKP Samarinda',
+        created_at: '2026-07-14T03:00:00.000Z',
+        updated_at: '2026-07-14T03:00:00.000Z',
+      },
+    ],
+    hari_libur: [
+      { tanggal: '2026-03-19', nama: 'Hari Suci Nyepi Tahun Baru Saka 1948', jenis: 'libur_nasional', created_at: '2026-01-05T01:00:00.000Z' },
+      { tanggal: '2026-05-14', nama: 'Kenaikan Yesus Kristus', jenis: 'libur_nasional', created_at: '2026-01-05T01:00:00.000Z' },
+    ],
+    uji_pembayaran: [],
   };
 }

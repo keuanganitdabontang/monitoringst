@@ -74,7 +74,8 @@ const masterPegawai: Pegawai[] = [
     nama: 'Enik Ruswati',
     nama_lengkap: 'Enik Ruswati, S.E., M.M.',
     jabatan: 'Inspektur',
-    unit: 'Sekretariat',
+    perangkat_daerah: 'Inspektorat Daerah',
+    unit_kerja: 'Sekretariat',
     aktif: true,
   },
 ];
@@ -308,12 +309,12 @@ describe('bulkQueue — evaluateBulkQueue & helpers', () => {
 
   it('computes accurate added, removed, and updated counts in diffPegawaiLists', () => {
     const prev: Pegawai[] = [
-      { id_pegawai: '111111111111111111', jenis_id: 'NIP', nama: 'Satu', nama_lengkap: 'Satu, S.E.', jabatan: '', unit: 'A', aktif: true },
-      { id_pegawai: '222222222222222222', jenis_id: 'NIP', nama: 'Dua', nama_lengkap: 'Dua, S.E.', jabatan: '', unit: 'A', aktif: true },
+      { id_pegawai: '111111111111111111', jenis_id: 'NIP', nama: 'Satu', nama_lengkap: 'Satu, S.E.', jabatan: '', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'A', aktif: true },
+      { id_pegawai: '222222222222222222', jenis_id: 'NIP', nama: 'Dua', nama_lengkap: 'Dua, S.E.', jabatan: '', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'A', aktif: true },
     ];
     const next: Pegawai[] = [
-      { id_pegawai: '111111111111111111', jenis_id: 'NIP', nama: 'Satu', nama_lengkap: 'Satu, S.E.', jabatan: 'Auditor', unit: 'A', aktif: true },
-      { id_pegawai: '333333333333333333', jenis_id: 'NIP', nama: 'Tiga', nama_lengkap: 'Tiga, S.E.', jabatan: '', unit: 'B', aktif: true },
+      { id_pegawai: '111111111111111111', jenis_id: 'NIP', nama: 'Satu', nama_lengkap: 'Satu, S.E.', jabatan: '', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'B', aktif: true },
+      { id_pegawai: '333333333333333333', jenis_id: 'NIP', nama: 'Tiga', nama_lengkap: 'Tiga, S.E.', jabatan: '', perangkat_daerah: 'Inspektorat Daerah', unit_kerja: 'B', aktif: true },
     ];
     const diff = diffPegawaiLists(prev, next);
     expect(diff).toEqual({ added_count: 1, removed_count: 1, updated_count: 1 });

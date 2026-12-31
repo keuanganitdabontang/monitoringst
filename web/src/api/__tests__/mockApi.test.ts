@@ -96,6 +96,7 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
         satuan_hari: 'kalender',
         jumlah_hari: 2,
         sumber_input: 'manual',
+        unit_kerja: 'Inspektorat Pembantu III',
         personil: [
           {
             id_pegawai: '199103222015031002',
@@ -109,6 +110,14 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
     });
     expect(editRes.ok).toBe(true);
     expect(editRes.data?.revisi_ke).toBe(0);
+
+    const dash = await mockApi.getDashboardCompact();
+    const decoded = decodeDashboardCompact(dash.data!);
+    expect(decoded.surat.find((s) => s.id === 'st-081')?.unit_kerja).toBe('Inspektorat Pembantu III');
+    expect(decoded.pegawai[0].perangkat_daerah).toBe('Inspektorat Daerah');
+    expect(decoded.pegawai[0].unit_kerja).toBe('Sekretariat');
+    expect(decoded.ref_unit[0].perangkat_daerah).toBe('Inspektorat Daerah');
+    expect(decoded.ref_unit[0].unit_kerja).toBe('Sekretariat');
 
     const delRes = await mockApi.deleteSurat(token, 'st-081');
     expect(delRes.ok).toBe(true);
@@ -165,7 +174,8 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
         id_pegawai: '199912312025011099',
         nama: 'Pegawai Baru',
         nama_lengkap: 'Pegawai Baru, S.Ak.',
-        unit: 'Sekretariat',
+        perangkat_daerah: 'Inspektorat Daerah',
+        unit_kerja: 'Sekretariat',
       },
       {
         id_pegawai: '12345', // invalid
@@ -176,7 +186,118 @@ describe('mockApi (PRD §7.3 & §10 acceptance criteria)', () => {
 
     expect(bulkRes.ok).toBe(true);
     expect(bulkRes.data?.added).toHaveLength(1);
+    expect(bulkRes.data?.added[0].perangkat_daerah).toBe('Inspektorat Daerah');
+    expect(bulkRes.data?.added[0].unit_kerja).toBe('Sekretariat');
     expect(bulkRes.data?.skipped).toEqual(['196810291990032005']);
     expect(bulkRes.data?.errors).toHaveLength(1);
+  });
+
+  it('never leaks ketidakhadiran, hari_libur, or uji_pembayaran in public getDashboardCompact', async () => {
+    const res = await mockApi.getDashboardCompact();
+    expect(res.ok).toBe(true);
+    const raw = JSON.stringify(res.data);
+    expect(raw).not.toContain('ketidakhadiran');
+    expect(raw).not.toContain('hari_libur');
+    expect(raw).not.toContain('uji_pembayaran');
+  });
+
+  it('enforces auth and supports ketidakhadiran, hari_libur, and uji_pembayaran CRUD lifecycle', async () => {
+    const unauth = await mockApi.getAdminPembayaranData('bad-token');
+    expect(unauth.ok).toBe(false);
+    expect(unauth.error?.code).toBe('UNAUTHORIZED');
+
+    const login = await mockApi.login(MOCK_ADMIN_PIN);
+    const token = login.data!.token;
+
+    const initial = await mockApi.getAdminPembayaranData(token);
+    expect(initial.ok).toBe(true);
+    expect(initial.data!.ketidakhadiran.length).toBeGreaterThanOrEqual(2);
+    expect(initial.data!.hari_libur.length).toBeGreaterThanOrEqual(2);
+
+    // ketidakhadiran save & delete
+    const savedKet = await mockApi.saveKetidakhadiran(token, {
+      id_pegawai: '198506152010012011',
+      kategori: 'cuti',
+      jenis: 'Cuti Sakit',
+      tanggal_mulai: '2026-08-03',
+      tanggal_selesai: '2026-08-04',
+      nomor_referensi: '850/99/2026',
+      keterangan: 'Istirahat',
+    });
+    expect(savedKet.ok).toBe(true);
+    const delKet = await mockApi.deleteKetidakhadiran(token, savedKet.data!.id);
+    expect(delKet.ok).toBe(true);
+
+    // hari_libur save, bulk (skips dup), delete
+    const savedLib = await mockApi.saveHariLibur(token, {
+      tanggal: '2026-08-17',
+      nama: 'HUT RI ke-81',
+      jenis: 'libur_nasional',
+    });
+    expect(savedLib.ok).toBe(true);
+    const bulkLib = await mockApi.saveHariLiburBulk(token, [
+      { tanggal: '2026-08-17', nama: 'Duplikat', jenis: 'libur_nasional' },
+      { tanggal: '2026-12-25', nama: 'Natal', jenis: 'libur_nasional' },
+    ]);
+    expect(bulkLib.ok).toBe(true);
+    expect(bulkLib.data?.added).toHaveLength(1);
+    expect(bulkLib.data?.skipped).toEqual(['2026-08-17']);
+    const delLib = await mockApi.deleteHariLibur(token, '2026-12-25');
+    expect(delLib.ok).toBe(true);
+
+    // saveUjiPembayaran: draft -> dibayar -> reopen draft
+    const detailPayload = {
+      personil: [
+        {
+          id_pegawai: '196810291990032005',
+          nama_snapshot: 'Enik Ruswati, S.E.',
+          peran: 'Penanggung Jawab',
+          hari_bruto: 5,
+          hari_kalender: 5,
+          potong_libur: 0,
+          potong_tumpang_tindih: 0,
+          potong_cuti: 0,
+          potong_dinas_luar: 0,
+          potong_manual: 0,
+          hari_netto: 5,
+          terkena_cap: false,
+          tanggal_dibayar: ['2026-03-16', '2026-03-17', '2026-03-18', '2026-03-19', '2026-03-20'],
+          overrides: {},
+        },
+      ],
+    };
+    const draftRes = await mockApi.saveUjiPembayaran(token, {
+      surat_id: 'st-051',
+      nomor_surat: '700/051-2026/ITDA.01',
+      status: 'draft',
+      tanggal_bayar: '',
+      catatan: 'Uji awal',
+      detail: detailPayload,
+    });
+    expect(draftRes.ok).toBe(true);
+    expect(draftRes.data?.status).toBe('draft');
+
+    const paidRes = await mockApi.saveUjiPembayaran(token, {
+      surat_id: 'st-051',
+      nomor_surat: '700/051-2026/ITDA.01',
+      status: 'dibayar',
+      tanggal_bayar: '2026-04-01',
+      catatan: 'SPM 001',
+      detail: detailPayload,
+    });
+    expect(paidRes.ok).toBe(true);
+    expect(paidRes.data?.status).toBe('dibayar');
+    expect(paidRes.data?.tanggal_bayar).toBe('2026-04-01');
+
+    const reopenRes = await mockApi.saveUjiPembayaran(token, {
+      surat_id: 'st-051',
+      nomor_surat: '700/051-2026/ITDA.01',
+      status: 'draft',
+      tanggal_bayar: '2026-04-01',
+      catatan: 'Revisi SPJ',
+      detail: detailPayload,
+    });
+    expect(reopenRes.ok).toBe(true);
+    expect(reopenRes.data?.status).toBe('draft');
   });
 });

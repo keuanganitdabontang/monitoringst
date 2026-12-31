@@ -2,7 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  CalendarDays,
+  CalendarOff,
   CalendarRange,
+  ClipboardCheck,
   FilePlus2,
   FileText,
   LayoutDashboard,
@@ -33,6 +36,9 @@ const PUBLIC_NAV: NavItem[] = [
 
 const ADMIN_NAV: NavItem[] = [
   { to: '/admin/input', label: 'Input / Upload PDF', icon: FilePlus2 },
+  { to: '/admin/pembayaran', label: 'Uji Pembayaran', icon: ClipboardCheck, matchPrefix: '/admin/pembayaran' },
+  { to: '/admin/ketidakhadiran', label: 'Cuti & Dinas Luar', icon: CalendarOff },
+  { to: '/admin/libur', label: 'Hari Libur', icon: CalendarDays },
   { to: '/admin/pegawai', label: 'Master Pegawai', icon: UserSquare2 },
 ];
 

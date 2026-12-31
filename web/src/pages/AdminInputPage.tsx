@@ -53,6 +53,7 @@ function emptyFormValue(): SuratFormInitialValue {
     satuan_hari: 'kerja',
     jumlah_hari: 1,
     sumber_input: 'manual',
+    unit_kerja: '',
     personil: [],
   };
 }
@@ -69,6 +70,7 @@ function pdfResultToFormInitial(result: PdfExtractionResult): SuratFormInitialVa
     satuan_hari: p.satuan_hari,
     jumlah_hari: p.jumlah_hari ?? '',
     sumber_input: 'pdf',
+    unit_kerja: '',
     personil: p.personil.map((person) => ({
       id_pegawai: person.id_pegawai,
       jenis_id: person.jenis_id,
@@ -156,6 +158,7 @@ export function AdminInputPage() {
         satuan_hari: revisiSurat.satuan_hari,
         jumlah_hari: revisiSurat.jumlah_hari,
         sumber_input: 'manual',
+        unit_kerja: revisiSurat.unit_kerja ?? '',
         personil: pgs.map((p) => ({
           id_pegawai: p.id_pegawai,
           nama_snapshot: p.nama_snapshot,

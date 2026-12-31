@@ -98,7 +98,7 @@ export async function exportRekapExcel(
     'NIP/NIK': r.id_pegawai,
     Jenis: r.jenis_id,
     'Nama Lengkap': r.nama_lengkap,
-    Unit: r.unit || '-',
+    'Unit Kerja': r.unit_kerja || '-',
     'Jumlah Surat': r.jumlah_surat,
     'Jumlah Hari Tugas (Unik)': r.jumlah_hari_tugas,
     'Jumlah Tumpang Tindih': r.jumlah_tumpang_tindih,
@@ -142,11 +142,11 @@ export async function exportRekapPdf(
 
   autoTable(doc, {
     startY: 66,
-    head: [['NIP/NIK', 'Nama Lengkap', 'Unit', 'Jml Surat', 'Hari Tugas (Unik)', 'Tumpang Tindih', 'Peran Terbanyak']],
+    head: [['NIP/NIK', 'Nama Lengkap', 'Unit Kerja', 'Jml Surat', 'Hari Tugas (Unik)', 'Tumpang Tindih', 'Peran Terbanyak']],
     body: rows.map((r) => [
       r.id_pegawai,
       r.nama_lengkap,
-      r.unit || '-',
+      r.unit_kerja || '-',
       String(r.jumlah_surat),
       `${r.jumlah_hari_tugas} hari`,
       r.jumlah_tumpang_tindih > 0 ? `${r.jumlah_tumpang_tindih} kasus` : '-',

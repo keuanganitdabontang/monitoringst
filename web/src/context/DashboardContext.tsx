@@ -30,6 +30,8 @@ interface DashboardContextValue {
   pegawaiById: Map<string, Pegawai>;
   penugasanBySuratId: Map<string, Penugasan[]>;
   activeUnits: RefUnit[];
+  perangkatDaerahOptions: string[];
+  unitKerjaOptions: string[];
   overlapIndex: OverlapIndex;
 }
 
@@ -128,6 +130,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         pegawaiById: new Map<string, Pegawai>(),
         penugasanBySuratId: new Map<string, Penugasan[]>(),
         activeUnits: [] as RefUnit[],
+        perangkatDaerahOptions: [] as string[],
+        unitKerjaOptions: [] as string[],
         overlapIndex: EMPTY_OVERLAPS,
       };
     }
@@ -145,12 +149,60 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
 
     const activeUnits = data.ref_unit
-      .filter((u) => u.aktif && u.nama_unit.trim() !== '')
-      .sort((a, b) => a.urutan - b.urutan || a.nama_unit.localeCompare(b.nama_unit, 'id'));
+      .filter((u) => u.aktif && (u.unit_kerja.trim() !== '' || u.perangkat_daerah.trim() !== ''))
+      .sort((a, b) => a.urutan - b.urutan || a.unit_kerja.localeCompare(b.unit_kerja, 'id'));
+
+    const pdSet = new Set<string>();
+    const ukSet = new Set<string>();
+    for (const u of activeUnits) {
+      const pd = u.perangkat_daerah.trim();
+      const uk = u.unit_kerja.trim();
+      if (pd) pdSet.add(pd);
+      if (uk) ukSet.add(uk);
+    }
+    const extraPd: string[] = [];
+    const extraUk: string[] = [];
+    for (const p of data.pegawai) {
+      const pd = p.perangkat_daerah.trim();
+      const uk = p.unit_kerja.trim();
+      if (pd && !pdSet.has(pd)) {
+        pdSet.add(pd);
+        extraPd.push(pd);
+      }
+      if (uk && !ukSet.has(uk)) {
+        ukSet.add(uk);
+        extraUk.push(uk);
+      }
+    }
+    for (const s of data.surat) {
+      const uk = (s.unit_kerja || '').trim();
+      if (uk && !ukSet.has(uk)) {
+        ukSet.add(uk);
+        extraUk.push(uk);
+      }
+    }
+    const orderedPd = activeUnits.map((u) => u.perangkat_daerah.trim()).filter(Boolean);
+    const orderedUk = activeUnits.map((u) => u.unit_kerja.trim()).filter(Boolean);
+    const perangkatDaerahOptions = [
+      ...Array.from(new Set(orderedPd)),
+      ...extraPd.sort((a, b) => a.localeCompare(b, 'id')),
+    ];
+    const unitKerjaOptions = [
+      ...Array.from(new Set(orderedUk)),
+      ...extraUk.sort((a, b) => a.localeCompare(b, 'id')),
+    ];
 
     const overlapIndex = computeOverlaps(data.surat, data.penugasan, data.pegawai);
 
-    return { suratById, pegawaiById, penugasanBySuratId, activeUnits, overlapIndex };
+    return {
+      suratById,
+      pegawaiById,
+      penugasanBySuratId,
+      activeUnits,
+      perangkatDaerahOptions,
+      unitKerjaOptions,
+      overlapIndex,
+    };
   }, [query.data]);
 
   const value = useMemo<DashboardContextValue>(

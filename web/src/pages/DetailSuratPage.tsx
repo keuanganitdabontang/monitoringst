@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ClipboardCheck,
   Edit3,
   GitBranch,
   History,
@@ -13,6 +14,7 @@ import { OverlapBadge } from '../components/OverlapBadge';
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../context/DashboardContext';
 import { hitungHariAktif } from '../domain/hariAktif';
+import { resolveSuratUnitKerja } from '../domain/rekap';
 import { formatDateTimeJakarta, formatRentangTanggal, formatTanggalPanjang } from '../domain/tanggal';
 import type { SuratTugasAdmin } from '../types/models';
 
@@ -71,6 +73,7 @@ export function DetailSuratPage() {
     surat.tanggal_selesai,
     surat.satuan_hari
   );
+  const resolvedUnit = resolveSuratUnitKerja(surat, personil, pegawaiById);
 
   const handleDelete = async () => {
     if (!token) return;
@@ -102,6 +105,13 @@ export function DetailSuratPage() {
 
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/admin/pembayaran/${encodeURIComponent(surat.id)}`}
+              className="btn-primary py-1.5 text-xs"
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Uji Pembayaran
+            </Link>
             <Link
               to={`/admin/edit/${encodeURIComponent(surat.id)}`}
               className="btn-secondary py-1.5 text-xs"
@@ -156,7 +166,7 @@ export function DetailSuratPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               Tanggal Terbit
@@ -195,6 +205,23 @@ export function DetailSuratPage() {
             </p>
             <p className="mt-1 text-sm font-medium text-slate-900 tabular-nums">
               {personil.length} orang
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              Unit Kerja Penugasan
+            </p>
+            <p className="mt-1 text-sm font-medium text-slate-900">
+              {resolvedUnit.unit_kerja || (
+                <span className="italic text-slate-400">Belum ditentukan</span>
+              )}
+            </p>
+            <p className="mt-0.5 text-[10px] font-medium text-slate-500">
+              {resolvedUnit.source === 'manual'
+                ? 'Pilihan Admin'
+                : resolvedUnit.source === 'wpj'
+                ? 'Otomatis dari WPJ'
+                : 'Belum ada WPJ / pilihan manual'}
             </p>
           </div>
         </div>
@@ -295,7 +322,7 @@ export function DetailSuratPage() {
                         {rowOverlaps.length > 0 && <OverlapBadge cases={rowOverlaps} compact />}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-slate-600">{master?.unit || '-'}</td>
+                    <td className="px-4 py-2.5 text-slate-600">{master?.unit_kerja || '-'}</td>
                     <td className="px-4 py-2.5 text-slate-800">{pg.peran}</td>
                     <td className="px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
                       {pg.jumlah_hari} hr

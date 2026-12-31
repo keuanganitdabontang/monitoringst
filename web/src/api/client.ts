@@ -1,12 +1,19 @@
 import { validateIdPegawai } from '../domain/normalize';
 import type {
   AddPegawaiInput,
+  AdminPembayaranData,
   ApiResponse,
   BulkAddPegawaiResult,
   DashboardData,
+  HariLibur,
+  JenisHariLibur,
+  KategoriKetidakhadiran,
+  Ketidakhadiran,
   Pegawai,
   PegawaiSyncAnomaly,
   SyncMasterPegawaiServerResult,
+  UjiPembayaranDetail,
+  UjiPembayaranRecord,
 } from '../types/models';
 import { decodeDashboardCompact } from './codec';
 import { createGasApi } from './gasApi';
@@ -16,6 +23,22 @@ const configuredUrl = (import.meta.env.VITE_API_URL ?? 'mock').trim();
 export const IS_MOCK_MODE = !configuredUrl || configuredUrl.toLowerCase() === 'mock';
 
 const impl = IS_MOCK_MODE ? mockApi : createGasApi(configuredUrl);
+
+const OLD_GAS_PAYMENT_MSG =
+  'Endpoint Uji Pembayaran belum tersedia di Apps Script Anda. Perbarui kode Apps Script (Config.gs, Repository.gs, Setup.gs, Api.gs) dan lakukan Deploy New Version.';
+
+function mapOldGasPaymentError<T>(res: ApiResponse<T>): ApiResponse<T> {
+  if (!res.ok && res.error?.code === 'UNKNOWN_ACTION') {
+    return {
+      ok: false,
+      error: {
+        code: 'PAYMENT_ENDPOINT_MISSING',
+        message: OLD_GAS_PAYMENT_MSG,
+      },
+    };
+  }
+  return res;
+}
 
 export function detectClientPegawaiAnomalies(pegawaiList: Pegawai[]): PegawaiSyncAnomaly[] {
   const anomalies: PegawaiSyncAnomaly[] = [];
@@ -121,6 +144,62 @@ export const apiClient = {
       return { ok: true, data: { added, skipped, errors } };
     }
     return res;
+  },
+
+  async getAdminPembayaranData(token: string): Promise<ApiResponse<AdminPembayaranData>> {
+    return mapOldGasPaymentError(await impl.getAdminPembayaranData(token));
+  },
+
+  async saveKetidakhadiran(
+    token: string,
+    data: {
+      id?: string;
+      id_pegawai: string;
+      kategori: KategoriKetidakhadiran;
+      jenis: string;
+      tanggal_mulai: string;
+      tanggal_selesai: string;
+      nomor_referensi?: string;
+      keterangan?: string;
+    }
+  ): Promise<ApiResponse<Ketidakhadiran>> {
+    return mapOldGasPaymentError(await impl.saveKetidakhadiran(token, data));
+  },
+
+  async deleteKetidakhadiran(token: string, id: string): Promise<ApiResponse<{ id: string }>> {
+    return mapOldGasPaymentError(await impl.deleteKetidakhadiran(token, id));
+  },
+
+  async saveHariLibur(
+    token: string,
+    data: { tanggal: string; nama: string; jenis: JenisHariLibur }
+  ): Promise<ApiResponse<HariLibur>> {
+    return mapOldGasPaymentError(await impl.saveHariLibur(token, data));
+  },
+
+  async saveHariLiburBulk(
+    token: string,
+    records: { tanggal: string; nama: string; jenis: JenisHariLibur }[]
+  ): Promise<ApiResponse<{ added: HariLibur[]; skipped: string[] }>> {
+    return mapOldGasPaymentError(await impl.saveHariLiburBulk(token, records));
+  },
+
+  async deleteHariLibur(token: string, tanggal: string): Promise<ApiResponse<{ tanggal: string }>> {
+    return mapOldGasPaymentError(await impl.deleteHariLibur(token, tanggal));
+  },
+
+  async saveUjiPembayaran(
+    token: string,
+    data: {
+      surat_id: string;
+      nomor_surat: string;
+      status: 'draft' | 'dibayar';
+      tanggal_bayar: string;
+      catatan: string;
+      detail: UjiPembayaranDetail;
+    }
+  ): Promise<ApiResponse<UjiPembayaranRecord>> {
+    return mapOldGasPaymentError(await impl.saveUjiPembayaran(token, data));
   },
 
   login: impl.login.bind(impl),

@@ -7,16 +7,49 @@ export interface PeriodeFilter {
   selesai: string; // YYYY-MM-DD (inklusif)
 }
 
+export const UNASSIGNED_UNIT_KERJA = 'Lainnya / Belum Ditentukan';
+
+export function isWakilPenanggungJawab(peran: string): boolean {
+  return /^wakil\s+penanggung\s*jawab\b|^wpj$/i.test((peran || '').trim());
+}
+
+export function detectWpjUnitKerja(
+  personil: { id_pegawai: string; peran: string; urutan?: number }[],
+  pegawaiById: Map<string, Pegawai>
+): string {
+  const sorted = [...personil].sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+  for (const p of sorted) {
+    if (!isWakilPenanggungJawab(p.peran)) continue;
+    const uk = (pegawaiById.get((p.id_pegawai || '').trim())?.unit_kerja || '').trim();
+    if (uk) return uk;
+  }
+  return '';
+}
+
+export function resolveSuratUnitKerja(
+  surat: Pick<SuratTugas, 'unit_kerja'>,
+  penugasanSurat: { id_pegawai: string; peran: string; urutan?: number }[],
+  pegawaiById: Map<string, Pegawai>
+): { unit_kerja: string; source: 'manual' | 'wpj' | 'none' } {
+  const manual = (surat.unit_kerja || '').trim();
+  if (manual) return { unit_kerja: manual, source: 'manual' };
+  const wpjUnit = detectWpjUnitKerja(penugasanSurat, pegawaiById);
+  if (wpjUnit) return { unit_kerja: wpjUnit, source: 'wpj' };
+  return { unit_kerja: '', source: 'none' };
+}
+
 export interface RekapPersonilRow {
   id_pegawai: string;
   jenis_id: string;
   nama: string;
   nama_lengkap: string;
   jabatan: string;
-  unit: string;
+  perangkat_daerah: string;
+  unit_kerja: string;
   aktif: boolean;
   jumlah_surat: number;
   jumlah_hari_tugas: number; // Gabungan hari aktif unik (tidak hitung ganda!)
+  jumlah_hari_aktual: number; // Total hari penugasan aktual (tumpang tindih dihitung semua)
   jumlah_tumpang_tindih: number;
   peran_terbanyak: string;
   overlaps: OverlapCase[];
@@ -30,7 +63,8 @@ export interface BerandaStats {
   personil_hari_ini: {
     id_pegawai: string;
     nama_lengkap: string;
-    unit: string;
+    perangkat_daerah: string;
+    unit_kerja: string;
     surat_list: { id: string; nomor_surat: string; peran: string; tanggal_selesai: string }[];
   }[];
   kasus_tumpang_tindih: OverlapCase[];
@@ -54,11 +88,21 @@ export interface RingkasanTahunan {
   distribusi_peran: { peran: string; jumlah: number }[];
 }
 
+export interface TopPersonilStat {
+  id_pegawai: string;
+  nama: string;
+  unit_kerja: string;
+  hariAktual: number;
+  hariUnik: number;
+  surat: number;
+}
+
 export interface StatistikData {
-  perBulan: { bulan: string; jumlahSurat: number; jumlahPenugasan: number }[];
-  topPersonilByHari: { id_pegawai: string; nama: string; unit: string; hari: number; surat: number }[];
-  topPersonilBySurat: { id_pegawai: string; nama: string; unit: string; hari: number; surat: number }[];
-  distribusiPeran: { peran: string; jumlah: number }[];
+  perBulan: { bulan: string; jumlahSurat: number }[];
+  topPersonilByHariAktual: TopPersonilStat[];
+  topPersonilByHariUnik: TopPersonilStat[];
+  topPersonilBySurat: TopPersonilStat[];
+  suratPerUnitKerja: { unitKerja: string; jumlahSurat: number; isUnassigned: boolean }[];
 }
 
 function suratIntersectsPeriode(surat: SuratTugas, periode?: PeriodeFilter): boolean {
@@ -148,6 +192,7 @@ export function computeRekapPersonil(
 
     const suratIds = new Set<string>();
     const unionDays = new Set<number>();
+    let hariAktual = 0;
     const peranCounts = new Map<string, number>();
 
     for (const pg of list) {
@@ -158,6 +203,7 @@ export function computeRekapPersonil(
 
       suratIds.add(surat.id);
       for (const d of days) unionDays.add(d);
+      hariAktual += pg.jumlah_hari > 0 ? Math.min(pg.jumlah_hari, days.length) : days.length;
 
       const peran = (pg.peran || 'Lainnya').trim();
       peranCounts.set(peran, (peranCounts.get(peran) ?? 0) + 1);
@@ -177,9 +223,10 @@ export function computeRekapPersonil(
 
     const namaLengkap = master?.nama_lengkap || list[0]?.nama_snapshot || idPegawai;
     const nama = master?.nama || namaLengkap;
-    const unit = master?.unit || '';
+    const perangkatDaerah = master?.perangkat_daerah || '';
+    const unitKerja = master?.unit_kerja || '';
 
-    if (options?.unit && options.unit !== 'ALL' && unit !== options.unit) continue;
+    if (options?.unit && options.unit !== 'ALL' && unitKerja !== options.unit) continue;
 
     if (options?.search && options.search.trim() !== '') {
       const q = options.search.trim().toLowerCase();
@@ -187,7 +234,8 @@ export function computeRekapPersonil(
         idPegawai.toLowerCase().includes(q) ||
         nama.toLowerCase().includes(q) ||
         namaLengkap.toLowerCase().includes(q) ||
-        unit.toLowerCase().includes(q) ||
+        unitKerja.toLowerCase().includes(q) ||
+        perangkatDaerah.toLowerCase().includes(q) ||
         (master?.jabatan || '').toLowerCase().includes(q);
       if (!hit) continue;
     }
@@ -198,10 +246,12 @@ export function computeRekapPersonil(
       nama,
       nama_lengkap: namaLengkap,
       jabatan: master?.jabatan || '',
-      unit,
+      perangkat_daerah: perangkatDaerah,
+      unit_kerja: unitKerja,
       aktif: master?.aktif ?? true,
       jumlah_surat: suratIds.size,
       jumlah_hari_tugas: unionDays.size,
+      jumlah_hari_aktual: hariAktual,
       jumlah_tumpang_tindih: filteredOverlaps.length,
       peran_terbanyak: topPeran(peranCounts),
       overlaps: filteredOverlaps,
@@ -251,7 +301,8 @@ export function computeBerandaStats(
     {
       id_pegawai: string;
       nama_lengkap: string;
-      unit: string;
+      perangkat_daerah: string;
+      unit_kerja: string;
       surat_list: { id: string; nomor_surat: string; peran: string; tanggal_selesai: string }[];
     }
   >();
@@ -265,7 +316,8 @@ export function computeBerandaStats(
       rec = {
         id_pegawai: pg.id_pegawai,
         nama_lengkap: master?.nama_lengkap || pg.nama_snapshot,
-        unit: master?.unit || '-',
+        perangkat_daerah: master?.perangkat_daerah || '',
+        unit_kerja: master?.unit_kerja || '',
         surat_list: [],
       };
       onDutyMap.set(pg.id_pegawai, rec);
@@ -400,11 +452,9 @@ export function computeStatistik(
     const matchingSuratIds = new Set(
       yearSurats.filter((s) => suratIntersectsPeriode(s, periode)).map((s) => s.id)
     );
-    const jumlahPenugasan = penugasans.filter((pg) => matchingSuratIds.has(pg.surat_id)).length;
     return {
       bulan,
       jumlahSurat: matchingSuratIds.size,
-      jumlahPenugasan,
     };
   });
 
@@ -413,43 +463,82 @@ export function computeStatistik(
     onlyWithAssignment: true,
   });
 
-  const topPersonilByHari = [...rekap]
-    .sort((a, b) => b.jumlah_hari_tugas - a.jumlah_hari_tugas || b.jumlah_surat - a.jumlah_surat)
+  const toTopRow = (r: RekapPersonilRow): TopPersonilStat => ({
+    id_pegawai: r.id_pegawai,
+    nama: r.nama,
+    unit_kerja: r.unit_kerja || '-',
+    hariAktual: r.jumlah_hari_aktual,
+    hariUnik: r.jumlah_hari_tugas,
+    surat: r.jumlah_surat,
+  });
+
+  const topPersonilByHariAktual = [...rekap]
+    .sort(
+      (a, b) =>
+        b.jumlah_hari_aktual - a.jumlah_hari_aktual ||
+        b.jumlah_hari_tugas - a.jumlah_hari_tugas ||
+        b.jumlah_surat - a.jumlah_surat ||
+        a.nama.localeCompare(b.nama, 'id')
+    )
     .slice(0, 10)
-    .map((r) => ({
-      id_pegawai: r.id_pegawai,
-      nama: r.nama,
-      unit: r.unit || '-',
-      hari: r.jumlah_hari_tugas,
-      surat: r.jumlah_surat,
-    }));
+    .map(toTopRow);
+
+  const topPersonilByHariUnik = [...rekap]
+    .sort(
+      (a, b) =>
+        b.jumlah_hari_tugas - a.jumlah_hari_tugas ||
+        b.jumlah_hari_aktual - a.jumlah_hari_aktual ||
+        b.jumlah_surat - a.jumlah_surat ||
+        a.nama.localeCompare(b.nama, 'id')
+    )
+    .slice(0, 10)
+    .map(toTopRow);
 
   const topPersonilBySurat = [...rekap]
-    .sort((a, b) => b.jumlah_surat - a.jumlah_surat || b.jumlah_hari_tugas - a.jumlah_hari_tugas)
+    .sort(
+      (a, b) =>
+        b.jumlah_surat - a.jumlah_surat ||
+        b.jumlah_hari_aktual - a.jumlah_hari_aktual ||
+        b.jumlah_hari_tugas - a.jumlah_hari_tugas ||
+        a.nama.localeCompare(b.nama, 'id')
+    )
     .slice(0, 10)
-    .map((r) => ({
-      id_pegawai: r.id_pegawai,
-      nama: r.nama,
-      unit: r.unit || '-',
-      hari: r.jumlah_hari_tugas,
-      surat: r.jumlah_surat,
-    }));
+    .map(toTopRow);
 
-  const peranCounts = new Map<string, number>();
+  const pegawaiById = new Map<string, Pegawai>();
+  for (const p of pegawais) pegawaiById.set(p.id_pegawai, p);
+
+  const penugasanBySurat = new Map<string, Penugasan[]>();
   for (const pg of penugasans) {
     if (!yearSuratIds.has(pg.surat_id)) continue;
-    const peran = (pg.peran || 'Lainnya').trim();
-    peranCounts.set(peran, (peranCounts.get(peran) ?? 0) + 1);
+    const list = penugasanBySurat.get(pg.surat_id);
+    if (list) list.push(pg);
+    else penugasanBySurat.set(pg.surat_id, [pg]);
   }
 
-  const distribusiPeran = Array.from(peranCounts.entries())
-    .map(([peran, jumlah]) => ({ peran, jumlah }))
-    .sort((a, b) => b.jumlah - a.jumlah);
+  const unitCounts = new Map<string, number>();
+  for (const s of yearSurats) {
+    const resolved = resolveSuratUnitKerja(s, penugasanBySurat.get(s.id) ?? [], pegawaiById);
+    const label = resolved.source === 'none' ? UNASSIGNED_UNIT_KERJA : resolved.unit_kerja;
+    unitCounts.set(label, (unitCounts.get(label) ?? 0) + 1);
+  }
+
+  const suratPerUnitKerja = Array.from(unitCounts.entries())
+    .map(([unitKerja, jumlahSurat]) => ({
+      unitKerja,
+      jumlahSurat,
+      isUnassigned: unitKerja === UNASSIGNED_UNIT_KERJA,
+    }))
+    .sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+      return b.jumlahSurat - a.jumlahSurat || a.unitKerja.localeCompare(b.unitKerja, 'id');
+    });
 
   return {
     perBulan,
-    topPersonilByHari,
+    topPersonilByHariAktual,
+    topPersonilByHariUnik,
     topPersonilBySurat,
-    distribusiPeran,
+    suratPerUnitKerja,
   };
 }

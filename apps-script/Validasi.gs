@@ -44,15 +44,20 @@ function validasiData() {
   });
 
   // 2. Validasi ref_unit
+  var validPerangkatDaerah = {};
   var validUnits = {};
   var unitRows = readSheetObjects_(SHEET_NAMES.REF_UNIT);
   unitRows.forEach(function (u) {
-    var nama = String(u.nama_unit || '').trim();
-    if (nama) validUnits[nama] = true;
+    var pd = String(u.perangkat_daerah || '').trim();
+    var uk = String(u.unit_kerja || u.nama_unit || '').trim();
+    if (pd) validPerangkatDaerah[pd] = true;
+    if (uk) validUnits[uk] = true;
   });
 
-  // 3. Validasi pegawai
-  var hPeg = HEADERS.pegawai;
+  // 3. Validasi pegawai (gunakan posisi header aktual agar aman untuk sheet lama)
+  var hPeg = getEffectiveHeaders_(shPegawai, SHEET_NAMES.PEGAWAI, false);
+  var pegColPd = hPeg.indexOf('perangkat_daerah') >= 0 ? hPeg.indexOf('perangkat_daerah') : hPeg.indexOf('unit');
+  var pegColUk = hPeg.indexOf('unit_kerja');
   var pegawaiIds = {};
   var pegRows = readSheetObjects_(SHEET_NAMES.PEGAWAI);
   pegRows.forEach(function (p) {
@@ -68,15 +73,21 @@ function validasiData() {
       pegawaiIds[id] = true;
     }
 
-    var unit = String(p.unit || '').trim();
-    if (unit && Object.keys(validUnits).length > 0 && !validUnits[unit]) {
-      addIssue('WARNING', SHEET_NAMES.PEGAWAI, rowNum, 'unit', 'UNKNOWN_UNIT', 'unit tidak ditemukan di ref_unit.', unit);
-      highlight(shPegawai, rowNum, hPeg.indexOf('unit'), COLOR_WARN);
+    var pd = String(p.perangkat_daerah || p.unit || '').trim();
+    if (pd && Object.keys(validPerangkatDaerah).length > 0 && !validPerangkatDaerah[pd]) {
+      addIssue('WARNING', SHEET_NAMES.PEGAWAI, rowNum, 'perangkat_daerah', 'UNKNOWN_PERANGKAT_DAERAH', 'perangkat_daerah tidak ditemukan di ref_unit.', pd);
+      highlight(shPegawai, rowNum, pegColPd, COLOR_WARN);
+    }
+
+    var uk = String(p.unit_kerja || '').trim();
+    if (uk && Object.keys(validUnits).length > 0 && !validUnits[uk]) {
+      addIssue('WARNING', SHEET_NAMES.PEGAWAI, rowNum, 'unit_kerja', 'UNKNOWN_UNIT', 'unit_kerja tidak ditemukan di ref_unit.', uk);
+      highlight(shPegawai, rowNum, pegColUk, COLOR_WARN);
     }
   });
 
   // 4. Validasi & auto-fill surat_tugas
-  var hSurat = HEADERS.surat_tugas;
+  var hSurat = getEffectiveHeaders_(shSurat, SHEET_NAMES.SURAT, false);
   var activeSuratIds = {};
   var seenNomor = {};
   var suratRows = readSheetObjects_(SHEET_NAMES.SURAT);
@@ -171,6 +182,12 @@ function validasiData() {
         addIssue('WARNING', SHEET_NAMES.SURAT, rowNum, 'jumlah_hari', 'DAY_MISMATCH', 'jumlah_hari (' + jmlHari + ') berbeda dengan hitungan hari aktif (' + expected + ').', jmlHari);
         highlight(shSurat, rowNum, hSurat.indexOf('jumlah_hari'), COLOR_WARN);
       }
+    }
+
+    var suratUk = String(s.unit_kerja || '').trim();
+    if (suratUk && Object.keys(validUnits).length > 0 && !validUnits[suratUk]) {
+      addIssue('WARNING', SHEET_NAMES.SURAT, rowNum, 'unit_kerja', 'UNKNOWN_UNIT', 'unit_kerja pada surat_tugas tidak ditemukan di ref_unit.', suratUk);
+      highlight(shSurat, rowNum, hSurat.indexOf('unit_kerja'), COLOR_WARN);
     }
   });
 

@@ -14,6 +14,7 @@ export interface SuratTugas {
   jumlah_hari: number;
   revisi_ke: number;
   sumber_input: SumberInput;
+  unit_kerja?: string;
   is_deleted?: boolean;
   created_at?: string;
   updated_at: string;
@@ -40,7 +41,8 @@ export interface Pegawai {
   nama: string; // Tanpa gelar
   nama_lengkap: string; // Dengan gelar
   jabatan: string;
-  unit: string;
+  perangkat_daerah: string;
+  unit_kerja: string; // Eselon 3: Bidang, Bagian, Irban, Sekretariat
   aktif: boolean;
   created_at?: string;
   updated_at?: string;
@@ -48,7 +50,8 @@ export interface Pegawai {
 
 export interface RefUnit {
   kode_unit: string;
-  nama_unit: string;
+  perangkat_daerah: string;
+  unit_kerja: string;
   urutan: number;
   aktif: boolean;
 }
@@ -73,6 +76,7 @@ export interface DashboardData {
 /**
  * Compact array-of-arrays payload (PRD §8 note).
  * PDF surat tugas hanya dibaca di browser (tidak disimpan ke Google Drive).
+ * Trailing tuple elements are optional for backward compatibility with older GAS deployments.
  */
 export interface DashboardCompactPayload {
   v: 1;
@@ -90,7 +94,8 @@ export interface DashboardCompactPayload {
     jumlah_hari: number,
     revisi_ke: number,
     sumber_input: SumberInput,
-    updated_at: string
+    updated_at: string,
+    unit_kerja?: string
   ][];
   penugasan: [
     id: string,
@@ -107,10 +112,17 @@ export interface DashboardCompactPayload {
     nama: string,
     nama_lengkap: string,
     jabatan: string,
-    unit: string,
-    aktif: boolean
+    perangkat_daerah: string,
+    aktif: boolean,
+    unit_kerja?: string
   ][];
-  ref_unit: [kode_unit: string, nama_unit: string, urutan: number, aktif: boolean][];
+  ref_unit: [
+    kode_unit: string,
+    unit_kerja: string,
+    urutan: number,
+    aktif: boolean,
+    perangkat_daerah?: string
+  ][];
 }
 
 export interface ApiError {
@@ -148,6 +160,7 @@ export interface SuratInputPayload {
   satuan_hari: SatuanHari;
   jumlah_hari: number;
   sumber_input: SumberInput;
+  unit_kerja?: string;
   personil: SuratInputPersonil[];
 }
 
@@ -222,4 +235,69 @@ export interface BulkAddPegawaiResult {
   added: Pegawai[];
   skipped: string[];
   errors: { id_pegawai: string; message: string }[];
+}
+
+export type KategoriKetidakhadiran = 'cuti' | 'dinas_luar';
+
+export interface Ketidakhadiran {
+  id: string;
+  id_pegawai: string;
+  kategori: KategoriKetidakhadiran;
+  jenis: string;
+  tanggal_mulai: string; // YYYY-MM-DD
+  tanggal_selesai: string; // YYYY-MM-DD
+  nomor_referensi: string;
+  keterangan: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type JenisHariLibur = 'libur_nasional' | 'cuti_bersama';
+
+export interface HariLibur {
+  tanggal: string; // YYYY-MM-DD
+  nama: string;
+  jenis: JenisHariLibur;
+  created_at?: string;
+}
+
+export type StatusUjiPembayaran = 'belum_diuji' | 'draft' | 'dibayar';
+export type DateOverrideAction = 'pay' | 'deduct';
+
+export interface UjiPersonilSnapshot {
+  id_pegawai: string;
+  nama_snapshot: string;
+  peran: string;
+  hari_bruto: number;
+  hari_kalender: number;
+  potong_libur: number;
+  potong_tumpang_tindih: number;
+  potong_cuti: number;
+  potong_dinas_luar: number;
+  potong_manual: number;
+  hari_netto: number;
+  terkena_cap: boolean;
+  tanggal_dibayar: string[];
+  overrides: Record<string, DateOverrideAction>;
+  catatan_personil?: string;
+}
+
+export interface UjiPembayaranDetail {
+  personil: UjiPersonilSnapshot[];
+}
+
+export interface UjiPembayaranRecord {
+  surat_id: string;
+  nomor_surat: string;
+  status: 'draft' | 'dibayar';
+  tanggal_bayar: string; // YYYY-MM-DD or ''
+  catatan: string;
+  detail: UjiPembayaranDetail;
+  updated_at: string;
+}
+
+export interface AdminPembayaranData {
+  ketidakhadiran: Ketidakhadiran[];
+  hari_libur: HariLibur[];
+  uji_pembayaran: UjiPembayaranRecord[];
 }

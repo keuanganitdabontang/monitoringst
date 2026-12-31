@@ -11,31 +11,61 @@ import { useDashboard } from '../context/DashboardContext';
 
 export function AdminPegawaiPage() {
   const { isAdmin } = useAuth();
-  const { data, activeUnits, invalidate } = useDashboard();
+  const { data, activeUnits, perangkatDaerahOptions, unitKerjaOptions, invalidate } = useDashboard();
 
   const [search, setSearch] = useState('');
+  const [pdFilter, setPdFilter] = useState('ALL');
   const [unitFilter, setUnitFilter] = useState('ALL');
   const [showInactive, setShowInactive] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+
+  const unitKerjaFilterOptions = useMemo(() => {
+    if (pdFilter === 'ALL') return unitKerjaOptions;
+    const set = new Set<string>();
+    const out: string[] = [];
+    for (const u of activeUnits) {
+      if (u.perangkat_daerah.trim() === pdFilter) {
+        const uk = u.unit_kerja.trim();
+        if (uk && !set.has(uk)) {
+          set.add(uk);
+          out.push(uk);
+        }
+      }
+    }
+    const extras: string[] = [];
+    for (const p of data?.pegawai ?? []) {
+      if (p.perangkat_daerah.trim() === pdFilter) {
+        const uk = p.unit_kerja.trim();
+        if (uk && !set.has(uk)) {
+          set.add(uk);
+          extras.push(uk);
+        }
+      }
+    }
+    return [...out, ...extras.sort((a, b) => a.localeCompare(b, 'id'))];
+  }, [pdFilter, unitKerjaOptions, activeUnits, data?.pegawai]);
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.pegawai ?? [])
       .filter((p) => {
         if (!showInactive && !p.aktif) return false;
-        if (unitFilter !== 'ALL' && p.unit !== unitFilter) return false;
+        if (pdFilter !== 'ALL' && p.perangkat_daerah !== pdFilter) return false;
+        if (unitFilter !== 'ALL' && p.unit_kerja !== unitFilter) return false;
         if (q) {
           const hit =
             p.id_pegawai.includes(q) ||
             p.nama.toLowerCase().includes(q) ||
             p.nama_lengkap.toLowerCase().includes(q) ||
-            p.jabatan.toLowerCase().includes(q);
+            p.jabatan.toLowerCase().includes(q) ||
+            p.perangkat_daerah.toLowerCase().includes(q) ||
+            p.unit_kerja.toLowerCase().includes(q);
           if (!hit) return false;
         }
         return true;
       })
       .sort((a, b) => Number(b.aktif) - Number(a.aktif) || a.nama.localeCompare(b.nama, 'id'));
-  }, [data?.pegawai, search, unitFilter, showInactive]);
+  }, [data?.pegawai, search, pdFilter, unitFilter, showInactive]);
 
   if (!isAdmin) {
     return <Navigate to="/admin" replace />;
@@ -74,12 +104,31 @@ export function AdminPegawaiPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari NIP/NIK, nama, atau jabatan..."
+            placeholder="Cari NIP/NIK, nama, jabatan, PD, atau unit kerja..."
             className="input-field pl-9 text-xs"
           />
         </div>
 
-        {activeUnits.length > 0 && (
+        {perangkatDaerahOptions.length > 0 && (
+          <select
+            value={pdFilter}
+            onChange={(e) => {
+              setPdFilter(e.target.value);
+              setUnitFilter('ALL');
+            }}
+            className="input-field w-auto text-xs"
+            aria-label="Filter perangkat daerah"
+          >
+            <option value="ALL">Semua Perangkat Daerah</option>
+            {perangkatDaerahOptions.map((pd) => (
+              <option key={pd} value={pd}>
+                {pd}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {unitKerjaFilterOptions.length > 0 && (
           <select
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
@@ -87,9 +136,9 @@ export function AdminPegawaiPage() {
             aria-label="Filter unit kerja"
           >
             <option value="ALL">Semua Unit Kerja</option>
-            {activeUnits.map((u) => (
-              <option key={u.nama_unit} value={u.nama_unit}>
-                {u.nama_unit}
+            {unitKerjaFilterOptions.map((uk) => (
+              <option key={uk} value={uk}>
+                {uk}
               </option>
             ))}
           </select>
@@ -115,6 +164,7 @@ export function AdminPegawaiPage() {
                 <th className="px-4 py-3">Nama Tanpa Gelar</th>
                 <th className="px-4 py-3">Nama Lengkap</th>
                 <th className="px-4 py-3">Jabatan</th>
+                <th className="px-4 py-3">Perangkat Daerah</th>
                 <th className="px-4 py-3">Unit Kerja</th>
                 <th className="px-4 py-3">Status</th>
               </tr>
@@ -122,7 +172,7 @@ export function AdminPegawaiPage() {
             <tbody className="divide-y divide-slate-100">
               {list.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
                     Tidak ada data pegawai sesuai filter.
                   </td>
                 </tr>
@@ -151,7 +201,8 @@ export function AdminPegawaiPage() {
                       </Link>
                     </td>
                     <td className="px-4 py-3">{p.jabatan || '-'}</td>
-                    <td className="px-4 py-3">{p.unit || '-'}</td>
+                    <td className="px-4 py-3">{p.perangkat_daerah || '-'}</td>
+                    <td className="px-4 py-3">{p.unit_kerja || '-'}</td>
                     <td className="px-4 py-3">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${

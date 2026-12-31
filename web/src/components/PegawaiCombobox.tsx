@@ -92,7 +92,11 @@ export function PegawaiCombobox({
                     {p.jenis_id}
                   </span>
                   <span>{p.id_pegawai}</span>
-                  {p.unit && <span className="font-sans text-slate-400">· {p.unit}</span>}
+                  {(p.unit_kerja || p.perangkat_daerah) && (
+                    <span className="font-sans text-slate-400">
+                      · {p.unit_kerja || p.perangkat_daerah}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

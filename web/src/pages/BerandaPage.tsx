@@ -322,7 +322,9 @@ export function BerandaPage() {
                         >
                           {p.nama_lengkap}
                         </Link>
-                        <p className="text-xs text-slate-500">{p.unit}</p>
+                        <p className="text-xs text-slate-500">
+                          {p.unit_kerja || p.perangkat_daerah || '-'}
+                        </p>
                       </div>
                       {pegOv.length > 0 && <OverlapBadge cases={pegOv} compact />}
                     </div>

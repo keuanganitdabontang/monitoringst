@@ -80,10 +80,10 @@ export function DetailPersonilPage() {
                     {master.jabatan}
                   </span>
                 )}
-                {master?.unit && (
+                {(master?.perangkat_daerah || master?.unit_kerja) && (
                   <span className="inline-flex items-center gap-1">
                     <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                    {master.unit}
+                    {[master?.perangkat_daerah, master?.unit_kerja].filter(Boolean).join(' · ')}
                   </span>
                 )}
               </div>

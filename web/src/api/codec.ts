@@ -18,6 +18,7 @@ export function encodeDashboardCompact(data: DashboardData): DashboardCompactPay
       s.revisi_ke,
       s.sumber_input,
       s.updated_at,
+      s.unit_kerja ?? '',
     ]),
     penugasan: data.penugasan.map((p) => [
       p.id,
@@ -34,10 +35,17 @@ export function encodeDashboardCompact(data: DashboardData): DashboardCompactPay
       pg.nama,
       pg.nama_lengkap,
       pg.jabatan,
-      pg.unit,
+      pg.perangkat_daerah,
       pg.aktif,
+      pg.unit_kerja,
     ]),
-    ref_unit: data.ref_unit.map((u) => [u.kode_unit, u.nama_unit, u.urutan, u.aktif]),
+    ref_unit: data.ref_unit.map((u) => [
+      u.kode_unit,
+      u.unit_kerja,
+      u.urutan,
+      u.aktif,
+      u.perangkat_daerah,
+    ]),
   };
 }
 
@@ -58,6 +66,7 @@ export function decodeDashboardCompact(payload: DashboardCompactPayload): Dashbo
       revisi_ke: Number(row[9] ?? 0),
       sumber_input: row[10] ?? 'manual',
       updated_at: String(row[11] ?? ''),
+      unit_kerja: String(row[12] ?? '').trim(),
     })),
     penugasan: (payload.penugasan ?? []).map((row) => ({
       id: String(row[0]),
@@ -74,14 +83,16 @@ export function decodeDashboardCompact(payload: DashboardCompactPayload): Dashbo
       nama: String(row[2]),
       nama_lengkap: String(row[3]),
       jabatan: String(row[4] ?? ''),
-      unit: String(row[5] ?? ''),
+      perangkat_daerah: String(row[5] ?? ''),
       aktif: Boolean(row[6]),
+      unit_kerja: String(row[7] ?? ''),
     })),
     ref_unit: (payload.ref_unit ?? []).map((row) => ({
       kode_unit: String(row[0] ?? ''),
-      nama_unit: String(row[1]),
+      unit_kerja: String(row[1] ?? ''),
       urutan: Number(row[2] ?? 0),
       aktif: Boolean(row[3]),
+      perangkat_daerah: String(row[4] ?? ''),
     })),
   };
 }

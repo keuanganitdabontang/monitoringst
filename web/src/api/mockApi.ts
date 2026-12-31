@@ -2,11 +2,16 @@ import { detectJenisId, normalizeNomorSurat, validateIdPegawai } from '../domain
 import { isValidIsoDate } from '../domain/tanggal';
 import type {
   AddPegawaiInput,
+  AdminPembayaranData,
   ApiResponse,
   BulkAddPegawaiResult,
   DashboardCompactPayload,
   DashboardData,
+  HariLibur,
+  JenisHariLibur,
   JenisId,
+  KategoriKetidakhadiran,
+  Ketidakhadiran,
   LoginResult,
   Pegawai,
   PegawaiSyncAnomaly,
@@ -15,6 +20,8 @@ import type {
   SuratInputPayload,
   SuratTugasAdmin,
   SyncMasterPegawaiServerResult,
+  UjiPembayaranDetail,
+  UjiPembayaranRecord,
 } from '../types/models';
 import { encodeDashboardCompact } from './codec';
 import { createInitialMockDb, type MockDb, type MockSuratRecord } from './mockSeed';
@@ -84,7 +91,42 @@ function loadDb(): MockDb {
     return initial;
   }
   try {
-    return JSON.parse(raw) as MockDb;
+    const parsed = JSON.parse(raw) as Partial<MockDb>;
+    const rawPegawai = Array.isArray(parsed.pegawai) ? parsed.pegawai : [];
+    const pegawai = rawPegawai.map((p) => {
+      const legacy = p as Pegawai & { unit?: string };
+      return {
+        ...legacy,
+        perangkat_daerah: legacy.perangkat_daerah ?? 'Inspektorat Daerah',
+        unit_kerja: legacy.unit_kerja ?? legacy.unit ?? '',
+      };
+    });
+    const rawRefUnit = Array.isArray(parsed.ref_unit) ? parsed.ref_unit : [];
+    const ref_unit = rawRefUnit.map((u) => {
+      const legacy = u as typeof u & { nama_unit?: string };
+      return {
+        kode_unit: legacy.kode_unit ?? '',
+        perangkat_daerah: legacy.perangkat_daerah ?? 'Inspektorat Daerah',
+        unit_kerja: legacy.unit_kerja ?? legacy.nama_unit ?? '',
+        urutan: Number(legacy.urutan ?? 0),
+        aktif: Boolean(legacy.aktif),
+      };
+    });
+    const rawSurats = Array.isArray(parsed.surat_tugas) ? parsed.surat_tugas : [];
+    const surat_tugas = rawSurats.map((s) => ({
+      ...s,
+      unit_kerja: s.unit_kerja ?? '',
+    }));
+    return {
+      surat_tugas,
+      penugasan: Array.isArray(parsed.penugasan) ? parsed.penugasan : [],
+      pegawai,
+      ref_unit,
+      riwayat_revisi: Array.isArray(parsed.riwayat_revisi) ? parsed.riwayat_revisi : [],
+      ketidakhadiran: Array.isArray(parsed.ketidakhadiran) ? parsed.ketidakhadiran : [],
+      hari_libur: Array.isArray(parsed.hari_libur) ? parsed.hari_libur : [],
+      uji_pembayaran: Array.isArray(parsed.uji_pembayaran) ? parsed.uji_pembayaran : [],
+    };
   } catch {
     const initial = createInitialMockDb();
     saveDb(initial);
@@ -154,6 +196,7 @@ function stripPublicSurat(s: MockSuratRecord) {
     jumlah_hari: s.jumlah_hari,
     revisi_ke: s.revisi_ke,
     sumber_input: s.sumber_input,
+    unit_kerja: (s.unit_kerja ?? '').trim(),
     updated_at: s.updated_at,
   };
 }
@@ -217,7 +260,8 @@ export const mockApi = {
         nama: p.nama,
         nama_lengkap: p.nama_lengkap,
         jabatan: p.jabatan,
-        unit: p.unit,
+        perangkat_daerah: p.perangkat_daerah,
+        unit_kerja: p.unit_kerja,
         aktif: p.aktif,
       })),
       ref_unit: db.ref_unit.map((u) => ({ ...u })).sort((a, b) => a.urutan - b.urutan),
@@ -342,6 +386,7 @@ export const mockApi = {
       existing.jumlah_hari = Number(payload.data.jumlah_hari);
       existing.revisi_ke = nextRev;
       existing.sumber_input = payload.data.sumber_input;
+      existing.unit_kerja = (payload.data.unit_kerja ?? '').trim();
       existing.updated_at = nowIso;
 
       db.penugasan = db.penugasan.filter((p) => p.surat_id !== existing.id);
@@ -376,6 +421,7 @@ export const mockApi = {
       jumlah_hari: Number(payload.data.jumlah_hari),
       revisi_ke: 0,
       sumber_input: payload.data.sumber_input,
+      unit_kerja: (payload.data.unit_kerja ?? '').trim(),
       is_deleted: false,
       created_at: nowIso,
       updated_at: nowIso,
@@ -437,6 +483,7 @@ export const mockApi = {
     target.tanggal_selesai = payload.data.tanggal_selesai;
     target.satuan_hari = payload.data.satuan_hari;
     target.jumlah_hari = Number(payload.data.jumlah_hari);
+    target.unit_kerja = (payload.data.unit_kerja ?? '').trim();
     // Edit langsung TIDAK menambah revisi_ke (PRD F8)
     target.updated_at = new Date().toISOString();
 
@@ -485,7 +532,8 @@ export const mockApi = {
       nama: string;
       nama_lengkap: string;
       jabatan?: string;
-      unit?: string;
+      perangkat_daerah?: string;
+      unit_kerja?: string;
     }
   ): Promise<ApiResponse<Pegawai>> {
     if (!verifyToken(token)) {
@@ -512,7 +560,8 @@ export const mockApi = {
       nama: payload.nama.trim(),
       nama_lengkap: payload.nama_lengkap.trim(),
       jabatan: (payload.jabatan ?? '').trim(),
-      unit: (payload.unit ?? '').trim(),
+      perangkat_daerah: (payload.perangkat_daerah ?? '').trim(),
+      unit_kerja: (payload.unit_kerja ?? '').trim(),
       aktif: true,
       created_at: nowIso,
       updated_at: nowIso,
@@ -628,7 +677,8 @@ export const mockApi = {
         nama,
         nama_lengkap: namaLengkap,
         jabatan: String(raw.jabatan ?? '').trim(),
-        unit: String(raw.unit ?? '').trim(),
+        perangkat_daerah: String(raw.perangkat_daerah ?? '').trim(),
+        unit_kerja: String(raw.unit_kerja ?? '').trim(),
         aktif: true,
         created_at: nowIso,
         updated_at: nowIso,
@@ -640,5 +690,218 @@ export const mockApi = {
 
     if (added.length > 0) saveDb(db);
     return { ok: true, data: { added, skipped, errors } };
+  },
+
+  async getAdminPembayaranData(token: string): Promise<ApiResponse<AdminPembayaranData>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const db = loadDb();
+    return {
+      ok: true,
+      data: {
+        ketidakhadiran: db.ketidakhadiran.map((k) => ({ ...k })),
+        hari_libur: db.hari_libur.map((h) => ({ ...h })).sort((a, b) => a.tanggal.localeCompare(b.tanggal)),
+        uji_pembayaran: db.uji_pembayaran.map((u) => ({ ...u })),
+      },
+    };
+  },
+
+  async saveKetidakhadiran(
+    token: string,
+    data: {
+      id?: string;
+      id_pegawai: string;
+      kategori: KategoriKetidakhadiran;
+      jenis: string;
+      tanggal_mulai: string;
+      tanggal_selesai: string;
+      nomor_referensi?: string;
+      keterangan?: string;
+    }
+  ): Promise<ApiResponse<Ketidakhadiran>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const idPegawai = String(data.id_pegawai || '').trim();
+    if (!validateIdPegawai(idPegawai)) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'NIP/NIK wajib 16 atau 18 digit angka.' } };
+    }
+    if (data.kategori !== 'cuti' && data.kategori !== 'dinas_luar') {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Kategori wajib cuti atau dinas_luar.' } };
+    }
+    if (!data.jenis?.trim()) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Jenis cuti/dinas luar wajib diisi.' } };
+    }
+    if (!isValidIsoDate(data.tanggal_mulai) || !isValidIsoDate(data.tanggal_selesai)) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Tanggal mulai/selesai tidak valid.' } };
+    }
+    if (data.tanggal_selesai < data.tanggal_mulai) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.' } };
+    }
+
+    const db = loadDb();
+    const nowIso = new Date().toISOString();
+    const existing = data.id ? db.ketidakhadiran.find((k) => k.id === data.id) : undefined;
+    const record: Ketidakhadiran = {
+      id: existing ? existing.id : uid('abs'),
+      id_pegawai: idPegawai,
+      kategori: data.kategori,
+      jenis: data.jenis.trim(),
+      tanggal_mulai: data.tanggal_mulai,
+      tanggal_selesai: data.tanggal_selesai,
+      nomor_referensi: (data.nomor_referensi ?? '').trim(),
+      keterangan: (data.keterangan ?? '').trim(),
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    if (existing) {
+      Object.assign(existing, record);
+    } else {
+      db.ketidakhadiran.push(record);
+    }
+    saveDb(db);
+    return { ok: true, data: record };
+  },
+
+  async deleteKetidakhadiran(token: string, id: string): Promise<ApiResponse<{ id: string }>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const db = loadDb();
+    const idx = db.ketidakhadiran.findIndex((k) => k.id === id);
+    if (idx < 0) {
+      return { ok: false, error: { code: 'NOT_FOUND', message: 'Data cuti/dinas luar tidak ditemukan.' } };
+    }
+    db.ketidakhadiran.splice(idx, 1);
+    saveDb(db);
+    return { ok: true, data: { id } };
+  },
+
+  async saveHariLibur(
+    token: string,
+    data: { tanggal: string; nama: string; jenis: JenisHariLibur }
+  ): Promise<ApiResponse<HariLibur>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    if (!isValidIsoDate(data.tanggal)) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Tanggal hari libur tidak valid.' } };
+    }
+    if (!data.nama?.trim()) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Nama hari libur wajib diisi.' } };
+    }
+    const db = loadDb();
+    const existing = db.hari_libur.find((h) => h.tanggal === data.tanggal);
+    const nowIso = new Date().toISOString();
+    const record: HariLibur = {
+      tanggal: data.tanggal,
+      nama: data.nama.trim(),
+      jenis: data.jenis === 'cuti_bersama' ? 'cuti_bersama' : 'libur_nasional',
+      created_at: existing?.created_at || nowIso,
+    };
+    if (existing) {
+      Object.assign(existing, record);
+    } else {
+      db.hari_libur.push(record);
+    }
+    saveDb(db);
+    return { ok: true, data: record };
+  },
+
+  async saveHariLiburBulk(
+    token: string,
+    records: { tanggal: string; nama: string; jenis: JenisHariLibur }[]
+  ): Promise<ApiResponse<{ added: HariLibur[]; skipped: string[] }>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Daftar hari libur tidak boleh kosong.' } };
+    }
+    const db = loadDb();
+    const existingSet = new Set(db.hari_libur.map((h) => h.tanggal));
+    const added: HariLibur[] = [];
+    const skipped: string[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const raw of records) {
+      if (!isValidIsoDate(raw.tanggal) || !raw.nama?.trim()) continue;
+      if (existingSet.has(raw.tanggal)) {
+        skipped.push(raw.tanggal);
+        continue;
+      }
+      const rec: HariLibur = {
+        tanggal: raw.tanggal,
+        nama: raw.nama.trim(),
+        jenis: raw.jenis === 'cuti_bersama' ? 'cuti_bersama' : 'libur_nasional',
+        created_at: nowIso,
+      };
+      db.hari_libur.push(rec);
+      existingSet.add(raw.tanggal);
+      added.push(rec);
+    }
+    if (added.length > 0) saveDb(db);
+    return { ok: true, data: { added, skipped } };
+  },
+
+  async deleteHariLibur(token: string, tanggal: string): Promise<ApiResponse<{ tanggal: string }>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    const db = loadDb();
+    const idx = db.hari_libur.findIndex((h) => h.tanggal === tanggal);
+    if (idx < 0) {
+      return { ok: false, error: { code: 'NOT_FOUND', message: 'Hari libur tidak ditemukan.' } };
+    }
+    db.hari_libur.splice(idx, 1);
+    saveDb(db);
+    return { ok: true, data: { tanggal } };
+  },
+
+  async saveUjiPembayaran(
+    token: string,
+    data: {
+      surat_id: string;
+      nomor_surat: string;
+      status: 'draft' | 'dibayar';
+      tanggal_bayar: string;
+      catatan: string;
+      detail: UjiPembayaranDetail;
+    }
+  ): Promise<ApiResponse<UjiPembayaranRecord>> {
+    if (!verifyToken(token)) {
+      return { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sesi admin berakhir. Silakan login ulang.' } };
+    }
+    if (!data.surat_id?.trim()) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'surat_id wajib diisi.' } };
+    }
+    if (data.status !== 'draft' && data.status !== 'dibayar') {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Status wajib draft atau dibayar.' } };
+    }
+    if (data.tanggal_bayar && !isValidIsoDate(data.tanggal_bayar)) {
+      return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'Tanggal bayar tidak valid.' } };
+    }
+
+    const db = loadDb();
+    const nowIso = new Date().toISOString();
+    const existing = db.uji_pembayaran.find((u) => u.surat_id === data.surat_id);
+    const record: UjiPembayaranRecord = {
+      surat_id: data.surat_id.trim(),
+      nomor_surat: normalizeNomorSurat(data.nomor_surat || ''),
+      status: data.status,
+      tanggal_bayar: data.tanggal_bayar || '',
+      catatan: (data.catatan ?? '').trim(),
+      detail: data.detail ?? { personil: [] },
+      updated_at: nowIso,
+    };
+    if (existing) {
+      Object.assign(existing, record);
+    } else {
+      db.uji_pembayaran.push(record);
+    }
+    saveDb(db);
+    return { ok: true, data: record };
   },
 };

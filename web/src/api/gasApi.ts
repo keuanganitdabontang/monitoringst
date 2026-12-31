@@ -1,15 +1,22 @@
 import type {
   AddPegawaiInput,
+  AdminPembayaranData,
   ApiResponse,
   BulkAddPegawaiResult,
   DashboardCompactPayload,
+  HariLibur,
+  JenisHariLibur,
   JenisId,
+  KategoriKetidakhadiran,
+  Ketidakhadiran,
   LoginResult,
   Pegawai,
   SaveSuratResult,
   SuratInputPayload,
   SuratTugasAdmin,
   SyncMasterPegawaiServerResult,
+  UjiPembayaranDetail,
+  UjiPembayaranRecord,
 } from '../types/models';
 
 async function postGas<T>(apiUrl: string, body: Record<string, unknown>): Promise<ApiResponse<T>> {
@@ -98,7 +105,8 @@ export function createGasApi(apiUrl: string) {
         nama: string;
         nama_lengkap: string;
         jabatan?: string;
-        unit?: string;
+        perangkat_daerah?: string;
+        unit_kerja?: string;
       }
     ): Promise<ApiResponse<Pegawai>> {
       return postGas<Pegawai>(baseUrl, { action: 'addPegawai', token, ...payload });
@@ -112,6 +120,89 @@ export function createGasApi(apiUrl: string) {
         action: 'addPegawaiBulk',
         token,
         records,
+      });
+    },
+
+    async getAdminPembayaranData(token: string): Promise<ApiResponse<AdminPembayaranData>> {
+      return postGas<AdminPembayaranData>(baseUrl, {
+        action: 'getAdminPembayaranData',
+        token,
+      });
+    },
+
+    async saveKetidakhadiran(
+      token: string,
+      data: {
+        id?: string;
+        id_pegawai: string;
+        kategori: KategoriKetidakhadiran;
+        jenis: string;
+        tanggal_mulai: string;
+        tanggal_selesai: string;
+        nomor_referensi?: string;
+        keterangan?: string;
+      }
+    ): Promise<ApiResponse<Ketidakhadiran>> {
+      return postGas<Ketidakhadiran>(baseUrl, {
+        action: 'saveKetidakhadiran',
+        token,
+        data,
+      });
+    },
+
+    async deleteKetidakhadiran(token: string, id: string): Promise<ApiResponse<{ id: string }>> {
+      return postGas<{ id: string }>(baseUrl, {
+        action: 'deleteKetidakhadiran',
+        token,
+        id,
+      });
+    },
+
+    async saveHariLibur(
+      token: string,
+      data: { tanggal: string; nama: string; jenis: JenisHariLibur }
+    ): Promise<ApiResponse<HariLibur>> {
+      return postGas<HariLibur>(baseUrl, {
+        action: 'saveHariLibur',
+        token,
+        data,
+      });
+    },
+
+    async saveHariLiburBulk(
+      token: string,
+      records: { tanggal: string; nama: string; jenis: JenisHariLibur }[]
+    ): Promise<ApiResponse<{ added: HariLibur[]; skipped: string[] }>> {
+      return postGas<{ added: HariLibur[]; skipped: string[] }>(baseUrl, {
+        action: 'saveHariLiburBulk',
+        token,
+        records,
+      });
+    },
+
+    async deleteHariLibur(token: string, tanggal: string): Promise<ApiResponse<{ tanggal: string }>> {
+      return postGas<{ tanggal: string }>(baseUrl, {
+        action: 'deleteHariLibur',
+        token,
+        tanggal,
+      });
+    },
+
+    async saveUjiPembayaran(
+      token: string,
+      data: {
+        surat_id: string;
+        nomor_surat: string;
+        status: 'draft' | 'dibayar';
+        tanggal_bayar: string;
+        catatan: string;
+        detail: UjiPembayaranDetail;
+      }
+    ): Promise<ApiResponse<UjiPembayaranRecord>> {
+      return postGas<UjiPembayaranRecord>(baseUrl, {
+        action: 'saveUjiPembayaran',
+        token,
+        data,
       });
     },
   };

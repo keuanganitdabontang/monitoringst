@@ -6,7 +6,9 @@
  *   Catatan: file PDF surat tugas hanya dibaca di browser (pdf.js) dan tidak disimpan ke Google Drive.
  *
  * POST (Content-Type: text/plain berisi JSON agar tanpa CORS preflight):
- *   login, getSuratAdmin, syncMasterPegawai, saveSurat, updateSurat, deleteSurat, addPegawai, addPegawaiBulk
+ *   login, getSuratAdmin, syncMasterPegawai, getAdminPembayaranData,
+ *   saveSurat, updateSurat, deleteSurat, addPegawai, addPegawaiBulk,
+ *   saveKetidakhadiran, deleteKetidakhadiran, saveHariLibur, saveHariLiburBulk, deleteHariLibur, saveUjiPembayaran
  */
 
 function doGet(e) {
@@ -46,6 +48,9 @@ function doPost(e) {
     if (action === 'syncMasterPegawai') {
       return handleSyncMasterPegawai_();
     }
+    if (action === 'getAdminPembayaranData') {
+      return handleGetAdminPembayaranData_();
+    }
 
     // Gunakan LockService untuk seluruh operasi tulis
     var lock = LockService.getScriptLock();
@@ -69,6 +74,24 @@ function doPost(e) {
       }
       if (action === 'addPegawaiBulk') {
         return handleAddPegawaiBulk_(body);
+      }
+      if (action === 'saveKetidakhadiran') {
+        return handleSaveKetidakhadiran_(body);
+      }
+      if (action === 'deleteKetidakhadiran') {
+        return handleDeleteKetidakhadiran_(body.id);
+      }
+      if (action === 'saveHariLibur') {
+        return handleSaveHariLibur_(body);
+      }
+      if (action === 'saveHariLiburBulk') {
+        return handleSaveHariLiburBulk_(body);
+      }
+      if (action === 'deleteHariLibur') {
+        return handleDeleteHariLibur_(body.tanggal);
+      }
+      if (action === 'saveUjiPembayaran') {
+        return handleSaveUjiPembayaran_(body);
       }
       return errResponse_('UNKNOWN_ACTION', 'Action POST tidak dikenal: ' + action);
     } finally {
@@ -177,6 +200,7 @@ function buildDashboardResponse_(tahunParam, forceFresh) {
         Number(s.revisi_ke || 0),
         String(s.sumber_input || 'manual'),
         String(s.updated_at || ''),
+        String(s.unit_kerja || '').trim(),
       ];
     }),
     penugasan: filteredPenugasan.map(function (p) {
@@ -198,17 +222,19 @@ function buildDashboardResponse_(tahunParam, forceFresh) {
         String(pg.nama || ''),
         String(pg.nama_lengkap || ''),
         String(pg.jabatan || ''),
-        String(pg.unit || ''),
+        String(pg.perangkat_daerah || pg.unit || ''),
         pg.aktif === '' ? true : toBool_(pg.aktif),
+        String(pg.unit_kerja || ''),
       ];
     }),
     ref_unit: allRefUnit
       .map(function (u) {
         return [
           String(u.kode_unit || ''),
-          String(u.nama_unit || ''),
+          String(u.unit_kerja || u.nama_unit || ''),
           Number(u.urutan || 0),
           u.aktif === '' ? true : toBool_(u.aktif),
+          String(u.perangkat_daerah || ''),
         ];
       })
       .sort(function (a, b) {
@@ -275,6 +301,7 @@ function publicSuratFromObj_(s) {
     revisi_ke: Number(s.revisi_ke || 0),
     sumber_input: String(s.sumber_input || 'manual'),
     updated_at: String(s.updated_at || ''),
+    unit_kerja: String(s.unit_kerja || '').trim(),
   };
 }
 
@@ -390,6 +417,7 @@ function handleSaveSurat_(body) {
       created_at: existing.created_at || nowIso,
       updated_at: nowIso,
       deleted_at: '',
+      unit_kerja: String(input.unit_kerja || '').trim(),
     }, null, SURAT_DATE_COLS);
 
     replacePenugasanForSurat_(existing.id, input.personil, input.jumlah_hari);
@@ -416,6 +444,7 @@ function handleSaveSurat_(body) {
     created_at: nowIso,
     updated_at: nowIso,
     deleted_at: '',
+    unit_kerja: String(input.unit_kerja || '').trim(),
   }, null, SURAT_DATE_COLS);
 
   replacePenugasanForSurat_(newId, input.personil, input.jumlah_hari);
@@ -462,6 +491,7 @@ function handleUpdateSurat_(body) {
     created_at: target.created_at || nowIso,
     updated_at: nowIso,
     deleted_at: '',
+    unit_kerja: String(input.unit_kerja || '').trim(),
   }, null, SURAT_DATE_COLS);
 
   replacePenugasanForSurat_(id, input.personil, input.jumlah_hari);
@@ -514,7 +544,8 @@ function handleAddPegawai_(body) {
     nama: nama,
     nama_lengkap: namaLengkap,
     jabatan: String(body.jabatan || '').trim(),
-    unit: String(body.unit || '').trim(),
+    perangkat_daerah: String(body.perangkat_daerah !== undefined ? body.perangkat_daerah : (body.unit || '')).trim(),
+    unit_kerja: String(body.unit_kerja || '').trim(),
     aktif: true,
     created_at: nowIso,
     updated_at: nowIso,
@@ -648,7 +679,8 @@ function handleAddPegawaiBulk_(body) {
       nama: nama,
       nama_lengkap: namaLengkap,
       jabatan: String(raw.jabatan || '').trim(),
-      unit: String(raw.unit || '').trim(),
+      perangkat_daerah: String(raw.perangkat_daerah !== undefined ? raw.perangkat_daerah : (raw.unit || '')).trim(),
+      unit_kerja: String(raw.unit_kerja || '').trim(),
       aktif: true,
       created_at: nowIso,
       updated_at: nowIso,
@@ -667,5 +699,285 @@ function handleAddPegawaiBulk_(body) {
     added: added,
     skipped: skipped,
     errors: errors,
+  });
+}
+
+function serializeKetidakhadiran_(row) {
+  return {
+    id: String(row.id || ''),
+    id_pegawai: String(row.id_pegawai || '').trim(),
+    kategori: String(row.kategori || 'cuti').trim().toLowerCase() === 'dinas_luar' ? 'dinas_luar' : 'cuti',
+    jenis: String(row.jenis || '').trim(),
+    tanggal_mulai: formatDateIso_(row.tanggal_mulai),
+    tanggal_selesai: formatDateIso_(row.tanggal_selesai),
+    nomor_referensi: String(row.nomor_referensi || '').trim(),
+    keterangan: String(row.keterangan || '').trim(),
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || ''),
+  };
+}
+
+function serializeHariLibur_(row) {
+  return {
+    tanggal: formatDateIso_(row.tanggal),
+    nama: String(row.nama || '').trim(),
+    jenis: String(row.jenis || 'libur_nasional').trim().toLowerCase() === 'cuti_bersama' ? 'cuti_bersama' : 'libur_nasional',
+    created_at: String(row.created_at || ''),
+  };
+}
+
+function serializeUjiPembayaran_(row) {
+  var detail = { personil: [] };
+  if (row.detail_json) {
+    try {
+      var parsed = JSON.parse(String(row.detail_json));
+      if (parsed && Array.isArray(parsed.personil)) {
+        detail = parsed;
+      }
+    } catch (e) {
+      detail = { personil: [] };
+    }
+  }
+  return {
+    surat_id: String(row.surat_id || '').trim(),
+    nomor_surat: String(row.nomor_surat || '').trim(),
+    status: String(row.status || 'draft').trim().toLowerCase() === 'dibayar' ? 'dibayar' : 'draft',
+    tanggal_bayar: row.tanggal_bayar ? formatDateIso_(row.tanggal_bayar) : '',
+    catatan: String(row.catatan || '').trim(),
+    detail: detail,
+    updated_at: String(row.updated_at || ''),
+  };
+}
+
+function handleGetAdminPembayaranData_() {
+  var ketRows = readSheetObjects_(SHEET_NAMES.KETIDAKHADIRAN, true);
+  var liburRows = readSheetObjects_(SHEET_NAMES.HARI_LIBUR, true);
+  var ujiRows = readSheetObjects_(SHEET_NAMES.UJI_PEMBAYARAN, true);
+
+  return okResponse_({
+    ketidakhadiran: ketRows
+      .filter(function (r) { return String(r.id || '').trim() !== ''; })
+      .map(serializeKetidakhadiran_),
+    hari_libur: liburRows
+      .filter(function (r) { return isValidIsoDate_(formatDateIso_(r.tanggal)); })
+      .map(serializeHariLibur_)
+      .sort(function (a, b) { return a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0; }),
+    uji_pembayaran: ujiRows
+      .filter(function (r) { return String(r.surat_id || '').trim() !== ''; })
+      .map(serializeUjiPembayaran_),
+  });
+}
+
+function handleSaveKetidakhadiran_(body) {
+  var data = body && body.data ? body.data : body;
+  var idPegawai = String(data.id_pegawai || '').trim();
+  if (!validateIdPegawai_(idPegawai)) {
+    return errResponse_('VALIDATION_ERROR', 'NIP/NIK wajib 16 atau 18 digit angka.');
+  }
+  var kategori = String(data.kategori || '').trim().toLowerCase();
+  if (kategori !== 'cuti' && kategori !== 'dinas_luar') {
+    return errResponse_('VALIDATION_ERROR', 'Kategori wajib cuti atau dinas_luar.');
+  }
+  var jenis = String(data.jenis || '').trim();
+  if (!jenis) {
+    return errResponse_('VALIDATION_ERROR', 'Jenis cuti atau dinas luar wajib diisi.');
+  }
+  var tglMulai = formatDateIso_(data.tanggal_mulai);
+  var tglSelesai = formatDateIso_(data.tanggal_selesai);
+  if (!isValidIsoDate_(tglMulai) || !isValidIsoDate_(tglSelesai)) {
+    return errResponse_('VALIDATION_ERROR', 'Tanggal mulai/selesai tidak valid (dd/mm/yyyy).');
+  }
+  if (tglSelesai < tglMulai) {
+    return errResponse_('VALIDATION_ERROR', 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
+  }
+
+  var id = String(data.id || '').trim();
+  var nowIso = nowJakartaIso_();
+  var rows = readSheetObjects_(SHEET_NAMES.KETIDAKHADIRAN, true);
+  var existing = id
+    ? rows.find(function (r) { return String(r.id || '').trim() === id; })
+    : null;
+
+  var record = {
+    id: existing ? String(existing.id) : (id || Utilities.getUuid()),
+    id_pegawai: idPegawai,
+    kategori: kategori,
+    jenis: jenis,
+    tanggal_mulai: tglMulai,
+    tanggal_selesai: tglSelesai,
+    nomor_referensi: String(data.nomor_referensi || '').trim(),
+    keterangan: String(data.keterangan || '').trim(),
+    created_at: existing && existing.created_at ? String(existing.created_at) : nowIso,
+    updated_at: nowIso,
+  };
+
+  if (existing) {
+    updateObjectRow_(
+      SHEET_NAMES.KETIDAKHADIRAN,
+      existing._rowNumber,
+      record,
+      ['id_pegawai'],
+      ['tanggal_mulai', 'tanggal_selesai']
+    );
+  } else {
+    appendObjectRow_(
+      SHEET_NAMES.KETIDAKHADIRAN,
+      record,
+      ['id_pegawai'],
+      ['tanggal_mulai', 'tanggal_selesai']
+    );
+  }
+
+  return okResponse_(record);
+}
+
+function handleDeleteKetidakhadiran_(idParam) {
+  var id = String(idParam || '').trim();
+  if (!id) return errResponse_('VALIDATION_ERROR', 'Parameter id wajib diisi.');
+  var rows = readSheetObjects_(SHEET_NAMES.KETIDAKHADIRAN, true);
+  var target = rows.find(function (r) { return String(r.id || '').trim() === id; });
+  if (!target) return errResponse_('NOT_FOUND', 'Data cuti/dinas luar tidak ditemukan.');
+  deleteObjectRow_(SHEET_NAMES.KETIDAKHADIRAN, target._rowNumber);
+  return okResponse_({ id: id });
+}
+
+function handleSaveHariLibur_(body) {
+  var data = body && body.data ? body.data : body;
+  var tanggal = formatDateIso_(data.tanggal);
+  if (!isValidIsoDate_(tanggal)) {
+    return errResponse_('VALIDATION_ERROR', 'Tanggal hari libur tidak valid (dd/mm/yyyy).');
+  }
+  var nama = String(data.nama || '').trim();
+  if (!nama) {
+    return errResponse_('VALIDATION_ERROR', 'Nama hari libur wajib diisi.');
+  }
+  var jenis = String(data.jenis || 'libur_nasional').trim().toLowerCase() === 'cuti_bersama'
+    ? 'cuti_bersama'
+    : 'libur_nasional';
+
+  var rows = readSheetObjects_(SHEET_NAMES.HARI_LIBUR, true);
+  var existing = rows.find(function (r) { return formatDateIso_(r.tanggal) === tanggal; });
+  var nowIso = nowJakartaIso_();
+
+  var record = {
+    tanggal: tanggal,
+    nama: nama,
+    jenis: jenis,
+    created_at: existing && existing.created_at ? String(existing.created_at) : nowIso,
+  };
+
+  if (existing) {
+    updateObjectRow_(SHEET_NAMES.HARI_LIBUR, existing._rowNumber, record, null, ['tanggal']);
+  } else {
+    appendObjectRow_(SHEET_NAMES.HARI_LIBUR, record, null, ['tanggal']);
+  }
+
+  return okResponse_(record);
+}
+
+function handleSaveHariLiburBulk_(body) {
+  var records = body && body.records;
+  if (!Array.isArray(records) || records.length === 0) {
+    return errResponse_('VALIDATION_ERROR', 'Daftar hari libur (records) wajib berupa array tidak kosong.');
+  }
+  if (records.length > 100) {
+    return errResponse_('VALIDATION_ERROR', 'Maksimal 100 hari libur per sekali impor.');
+  }
+
+  var rows = readSheetObjects_(SHEET_NAMES.HARI_LIBUR, true);
+  var existingSet = {};
+  for (var i = 0; i < rows.length; i += 1) {
+    var d = formatDateIso_(rows[i].tanggal);
+    if (d) existingSet[d] = true;
+  }
+
+  var added = [];
+  var skipped = [];
+  var nowIso = nowJakartaIso_();
+
+  for (var j = 0; j < records.length; j += 1) {
+    var raw = records[j] || {};
+    var tanggal = formatDateIso_(raw.tanggal);
+    var nama = String(raw.nama || '').trim();
+    if (!isValidIsoDate_(tanggal) || !nama) continue;
+    if (existingSet[tanggal]) {
+      skipped.push(tanggal);
+      continue;
+    }
+    var jenis = String(raw.jenis || 'libur_nasional').trim().toLowerCase() === 'cuti_bersama'
+      ? 'cuti_bersama'
+      : 'libur_nasional';
+    var rec = { tanggal: tanggal, nama: nama, jenis: jenis, created_at: nowIso };
+    appendObjectRow_(SHEET_NAMES.HARI_LIBUR, rec, null, ['tanggal']);
+    existingSet[tanggal] = true;
+    added.push(rec);
+  }
+
+  return okResponse_({ added: added, skipped: skipped });
+}
+
+function handleDeleteHariLibur_(tanggalParam) {
+  var tanggal = formatDateIso_(tanggalParam);
+  if (!isValidIsoDate_(tanggal)) {
+    return errResponse_('VALIDATION_ERROR', 'Parameter tanggal tidak valid.');
+  }
+  var rows = readSheetObjects_(SHEET_NAMES.HARI_LIBUR, true);
+  var target = rows.find(function (r) { return formatDateIso_(r.tanggal) === tanggal; });
+  if (!target) return errResponse_('NOT_FOUND', 'Hari libur tidak ditemukan.');
+  deleteObjectRow_(SHEET_NAMES.HARI_LIBUR, target._rowNumber);
+  return okResponse_({ tanggal: tanggal });
+}
+
+function handleSaveUjiPembayaran_(body) {
+  var data = body && body.data ? body.data : body;
+  var suratId = String(data.surat_id || '').trim();
+  if (!suratId) {
+    return errResponse_('VALIDATION_ERROR', 'surat_id wajib diisi.');
+  }
+  var nomorSurat = normalizeNomorSurat_(data.nomor_surat || '');
+  var status = String(data.status || 'draft').trim().toLowerCase();
+  if (status !== 'draft' && status !== 'dibayar') {
+    return errResponse_('VALIDATION_ERROR', 'Status wajib draft atau dibayar.');
+  }
+
+  var tglBayarRaw = data.tanggal_bayar ? formatDateIso_(data.tanggal_bayar) : '';
+  if (tglBayarRaw && !isValidIsoDate_(tglBayarRaw)) {
+    return errResponse_('VALIDATION_ERROR', 'Tanggal bayar tidak valid (dd/mm/yyyy).');
+  }
+  if (status === 'dibayar' && !tglBayarRaw) {
+    tglBayarRaw = formatDateIso_(new Date());
+  }
+
+  var detailObj = data.detail && Array.isArray(data.detail.personil)
+    ? data.detail
+    : { personil: [] };
+  var nowIso = nowJakartaIso_();
+
+  var record = {
+    surat_id: suratId,
+    nomor_surat: nomorSurat,
+    status: status,
+    tanggal_bayar: status === 'dibayar' ? tglBayarRaw : tglBayarRaw,
+    catatan: String(data.catatan || '').trim(),
+    detail_json: JSON.stringify(detailObj),
+    updated_at: nowIso,
+  };
+
+  var rows = readSheetObjects_(SHEET_NAMES.UJI_PEMBAYARAN, true);
+  var existing = rows.find(function (r) { return String(r.surat_id || '').trim() === suratId; });
+  if (existing) {
+    updateObjectRow_(SHEET_NAMES.UJI_PEMBAYARAN, existing._rowNumber, record, null, ['tanggal_bayar']);
+  } else {
+    appendObjectRow_(SHEET_NAMES.UJI_PEMBAYARAN, record, null, ['tanggal_bayar']);
+  }
+
+  return okResponse_({
+    surat_id: record.surat_id,
+    nomor_surat: record.nomor_surat,
+    status: record.status,
+    tanggal_bayar: record.tanggal_bayar,
+    catatan: record.catatan,
+    detail: detailObj,
+    updated_at: record.updated_at,
   });
 }

@@ -476,7 +476,8 @@ export function diffPegawaiLists(
       pp.nama !== np.nama ||
       pp.nama_lengkap !== np.nama_lengkap ||
       pp.jabatan !== np.jabatan ||
-      pp.unit !== np.unit ||
+      pp.perangkat_daerah !== np.perangkat_daerah ||
+      pp.unit_kerja !== np.unit_kerja ||
       pp.aktif !== np.aktif;
     if (changed) updated_count += 1;
   }

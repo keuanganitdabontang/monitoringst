@@ -23,7 +23,7 @@ interface DayCellInfo {
 }
 
 export function TimelinePage() {
-  const { data, isLoading, activeUnits, overlapIndex } = useDashboard();
+  const { data, isLoading, unitKerjaOptions, overlapIndex } = useDashboard();
   const navigate = useNavigate();
 
   const todayIso = todayJakartaIso();
@@ -95,7 +95,7 @@ export function TimelinePage() {
     for (const [idPegawai, surats] of byPegawai.entries()) {
       const master = pegawaiMap.get(idPegawai);
       const nama = master?.nama_lengkap || idPegawai;
-      const unit = master?.unit || '';
+      const unit = master?.unit_kerja || '';
 
       if (unitFilter !== 'ALL' && unit !== unitFilter) continue;
       if (q && !nama.toLowerCase().includes(q) && !idPegawai.includes(q)) continue;
@@ -244,17 +244,17 @@ export function TimelinePage() {
             />
           </div>
 
-          {activeUnits.length > 0 && (
+          {unitKerjaOptions.length > 0 && (
             <select
               value={unitFilter}
               onChange={(e) => setUnitFilter(e.target.value)}
               className="input-field w-auto py-1.5 text-xs"
               aria-label="Filter unit kerja"
             >
-              <option value="ALL">Semua Unit</option>
-              {activeUnits.map((u) => (
-                <option key={u.nama_unit} value={u.nama_unit}>
-                  {u.nama_unit}
+              <option value="ALL">Semua Unit Kerja</option>
+              {unitKerjaOptions.map((uk) => (
+                <option key={uk} value={uk}>
+                  {uk}
                 </option>
               ))}
             </select>

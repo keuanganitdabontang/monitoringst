@@ -19,6 +19,7 @@ import {
   validateIdPegawai,
 } from '../domain/normalize';
 import { detectDraftOverlaps } from '../domain/overlap';
+import { detectWpjUnitKerja } from '../domain/rekap';
 import type { ParseWarning } from '../parser/types';
 import type {
   OverlapCase,
@@ -47,6 +48,7 @@ export interface SuratFormInitialValue {
   satuan_hari: SatuanHari;
   jumlah_hari: number | '';
   sumber_input: SumberInput;
+  unit_kerja?: string;
   personil: SuratInputPersonil[];
 }
 
@@ -66,7 +68,7 @@ export function SuratForm({
   submitLabel,
 }: SuratFormProps) {
   const { token } = useAuth();
-  const { data, pegawaiById, activeUnits, invalidate } = useDashboard();
+  const { data, pegawaiById, activeUnits, unitKerjaOptions, invalidate } = useDashboard();
 
   const [nomorSurat, setNomorSurat] = useState(initialValue.nomor_surat);
   const [tanggalTerbit, setTanggalTerbit] = useState(initialValue.tanggal_terbit);
@@ -79,6 +81,7 @@ export function SuratForm({
       ? ''
       : String(initialValue.jumlah_hari)
   );
+  const [unitKerja, setUnitKerja] = useState<string>(initialValue.unit_kerja ?? '');
   const [personil, setPersonil] = useState<SuratInputPersonil[]>(
     initialValue.personil.length > 0
       ? initialValue.personil.map((p, idx) => ({ ...p, urutan: p.urutan || idx + 1 }))
@@ -122,6 +125,11 @@ export function SuratForm({
     }
     return set;
   }, [parseWarnings]);
+
+  const detectedWpjUnit = useMemo(
+    () => detectWpjUnitKerja(personil, pegawaiById),
+    [personil, pegawaiById]
+  );
 
   const pegawaiList = data?.pegawai ?? [];
 
@@ -177,6 +185,7 @@ export function SuratForm({
       satuan_hari: satuanHari,
       jumlah_hari: numericHari,
       sumber_input: initialValue.sumber_input,
+      unit_kerja: unitKerja.trim(),
       personil: personil.map((p, idx) => ({
         id_pegawai: p.id_pegawai.trim(),
         jenis_id: detectJenisId(p.id_pegawai) || p.jenis_id || '',
@@ -509,6 +518,39 @@ export function SuratForm({
                 </p>
               )}
             </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-3">
+            <label
+              htmlFor="input-unit-kerja"
+              className="mb-1 block text-xs font-semibold text-slate-700"
+            >
+              Unit Kerja Penugasan (Eselon 3) <span className="font-normal text-slate-400">(opsional)</span>
+            </label>
+            <select
+              id="input-unit-kerja"
+              value={unitKerja}
+              onChange={(e) => setUnitKerja(e.target.value)}
+              className="input-field sm:max-w-md"
+            >
+              <option value="">
+                {detectedWpjUnit
+                  ? `— Otomatis dari Wakil Penanggung Jawab (${detectedWpjUnit}) —`
+                  : '— Otomatis dari Wakil Penanggung Jawab (belum terdeteksi) —'}
+              </option>
+              {unitKerjaOptions.map((uk) => (
+                <option key={uk} value={uk}>
+                  {uk}
+                </option>
+              ))}
+              {unitKerja && !unitKerjaOptions.includes(unitKerja) && (
+                <option value={unitKerja}>{unitKerja}</option>
+              )}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Kosongkan agar otomatis mengikuti Unit Kerja Wakil Penanggung Jawab. Pilih manual bila
+              jabatan Irban sedang kosong atau dijabat Plt. dari unit lain.
+            </p>
           </div>
         </div>
 

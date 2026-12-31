@@ -27,6 +27,7 @@ export function AdminEditPage() {
       satuan_hari: surat.satuan_hari,
       jumlah_hari: surat.jumlah_hari,
       sumber_input: surat.sumber_input,
+      unit_kerja: surat.unit_kerja ?? '',
       personil: penugasan.map((p) => ({
         id_pegawai: p.id_pegawai,
         nama_snapshot: p.nama_snapshot,

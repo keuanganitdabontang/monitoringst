@@ -19,7 +19,7 @@ import { exportRekapExcel, exportRekapPdf } from '../utils/exportData';
 const columnHelper = createColumnHelper<RekapPersonilRow>();
 
 export function RekapPersonilPage() {
-  const { data, isLoading, activeUnits, overlapIndex } = useDashboard();
+  const { data, isLoading, unitKerjaOptions, overlapIndex } = useDashboard();
 
   const currentYear = Number(todayJakartaIso().slice(0, 4));
   const [selectedTahun, setSelectedTahun] = useState<string>(String(currentYear));
@@ -98,7 +98,7 @@ export function RekapPersonilPage() {
           );
         },
       }),
-      columnHelper.accessor('unit', {
+      columnHelper.accessor('unit_kerja', {
         header: 'Unit Kerja',
         cell: (info) => (
           <span className="text-xs text-slate-600">{info.getValue() || '-'}</span>
@@ -183,19 +183,19 @@ export function RekapPersonilPage() {
       {/* Filter Bar */}
       <div className="card space-y-3 p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className={`relative ${activeUnits.length > 0 ? 'md:col-span-4' : 'md:col-span-6'}`}>
+          <div className={`relative ${unitKerjaOptions.length > 0 ? 'md:col-span-4' : 'md:col-span-6'}`}>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama, NIP/NIK, jabatan..."
+              placeholder="Cari nama, NIP/NIK, jabatan, unit..."
               className="input-field pl-9 text-xs"
             />
           </div>
 
           {/* Filter unit disembunyikan otomatis bila ref_unit kosong (PRD Risiko R10) */}
-          {activeUnits.length > 0 && (
+          {unitKerjaOptions.length > 0 && (
             <div className="md:col-span-3">
               <select
                 value={unitFilter}
@@ -204,9 +204,9 @@ export function RekapPersonilPage() {
                 aria-label="Filter unit kerja"
               >
                 <option value="ALL">Semua Unit Kerja</option>
-                {activeUnits.map((u) => (
-                  <option key={u.nama_unit} value={u.nama_unit}>
-                    {u.nama_unit}
+                {unitKerjaOptions.map((uk) => (
+                  <option key={uk} value={uk}>
+                    {uk}
                   </option>
                 ))}
               </select>

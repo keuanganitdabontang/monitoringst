@@ -4,9 +4,13 @@ import { Layout } from './components/Layout';
 import { AuthProvider } from './context/AuthContext';
 import { DashboardProvider } from './context/DashboardContext';
 import { AdminEditPage } from './pages/AdminEditPage';
+import { AdminHariLiburPage } from './pages/AdminHariLiburPage';
 import { AdminInputPage } from './pages/AdminInputPage';
+import { AdminKetidakhadiranPage } from './pages/AdminKetidakhadiranPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminPegawaiPage } from './pages/AdminPegawaiPage';
+import { AdminPembayaranListPage } from './pages/AdminPembayaranListPage';
+import { AdminUjiPembayaranDetailPage } from './pages/AdminUjiPembayaranDetailPage';
 import { BerandaPage } from './pages/BerandaPage';
 import { DaftarSuratPage } from './pages/DaftarSuratPage';
 import { DetailPersonilPage } from './pages/DetailPersonilPage';
@@ -42,6 +46,10 @@ export function App() {
                 <Route path="/admin/input" element={<AdminInputPage />} />
                 <Route path="/admin/edit/:id" element={<AdminEditPage />} />
                 <Route path="/admin/pegawai" element={<AdminPegawaiPage />} />
+                <Route path="/admin/pembayaran" element={<AdminPembayaranListPage />} />
+                <Route path="/admin/pembayaran/:id" element={<AdminUjiPembayaranDetailPage />} />
+                <Route path="/admin/ketidakhadiran" element={<AdminKetidakhadiranPage />} />
+                <Route path="/admin/libur" element={<AdminHariLiburPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Layout>

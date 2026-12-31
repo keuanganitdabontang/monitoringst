@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { UserPlus, X } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -28,9 +28,38 @@ export function AddPegawaiModal({
   const [nama, setNama] = useState('');
   const [namaLengkap, setNamaLengkap] = useState(initialNamaLengkap);
   const [jabatan, setJabatan] = useState('');
-  const [unit, setUnit] = useState('');
+  const [perangkatDaerah, setPerangkatDaerah] = useState('');
+  const [unitKerja, setUnitKerja] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const pdOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const u of units) {
+      const pd = u.perangkat_daerah.trim();
+      if (pd && !seen.has(pd)) {
+        seen.add(pd);
+        out.push(pd);
+      }
+    }
+    return out;
+  }, [units]);
+
+  const ukOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const targetPd = perangkatDaerah.trim();
+    for (const u of units) {
+      if (targetPd && u.perangkat_daerah.trim() !== targetPd) continue;
+      const uk = u.unit_kerja.trim();
+      if (uk && !seen.has(uk)) {
+        seen.add(uk);
+        out.push(uk);
+      }
+    }
+    return out;
+  }, [units, perangkatDaerah]);
 
   useEffect(() => {
     if (!open) return;
@@ -41,9 +70,10 @@ export function AddPegawaiModal({
     setNamaLengkap(initialNamaLengkap);
     setNama(stripGelar(initialNamaLengkap));
     setJabatan('');
-    setUnit('');
+    setPerangkatDaerah(pdOptions.length === 1 ? pdOptions[0] : '');
+    setUnitKerja('');
     setError('');
-  }, [open, initialId, initialNamaLengkap]);
+  }, [open, initialId, initialNamaLengkap, pdOptions]);
 
   if (!open) return null;
 
@@ -52,6 +82,17 @@ export function AddPegawaiModal({
     setIdPegawai(digits);
     const detected = detectJenisId(digits);
     if (detected) setJenisId(detected);
+  };
+
+  const handlePdChange = (nextPd: string) => {
+    setPerangkatDaerah(nextPd);
+    if (!nextPd) return;
+    const allowed = units
+      .filter((u) => u.perangkat_daerah.trim() === nextPd.trim())
+      .map((u) => u.unit_kerja.trim());
+    if (unitKerja && allowed.length > 0 && !allowed.includes(unitKerja.trim())) {
+      setUnitKerja('');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -78,7 +119,8 @@ export function AddPegawaiModal({
         nama: nama.trim(),
         nama_lengkap: namaLengkap.trim(),
         jabatan: jabatan.trim(),
-        unit: unit.trim(),
+        perangkat_daerah: perangkatDaerah.trim(),
+        unit_kerja: unitKerja.trim(),
       });
       if (!res.ok || !res.data) {
         setError(res.error?.message || 'Gagal menyimpan pegawai baru.');
@@ -175,41 +217,71 @@ export function AddPegawaiModal({
             />
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Jabatan Struktural/Fungsional
+            </label>
+            <input
+              type="text"
+              value={jabatan}
+              onChange={(e) => setJabatan(e.target.value)}
+              placeholder="Opsional (mis. Auditor Ahli Muda)"
+              className="input-field"
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Jabatan Struktural/Fungsional
+                Perangkat Daerah
               </label>
-              <input
-                type="text"
-                value={jabatan}
-                onChange={(e) => setJabatan(e.target.value)}
-                placeholder="Opsional (mis. Auditor Ahli Muda)"
-                className="input-field"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Unit Kerja</label>
-              {units.length > 0 ? (
+              {pdOptions.length > 0 ? (
                 <select
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
+                  value={perangkatDaerah}
+                  onChange={(e) => handlePdChange(e.target.value)}
                   className="input-field"
                 >
-                  <option value="">— Pilih Unit (opsional) —</option>
-                  {units.map((u) => (
-                    <option key={u.nama_unit} value={u.nama_unit}>
-                      {u.nama_unit}
+                  <option value="">— Pilih Perangkat Daerah —</option>
+                  {pdOptions.map((pd) => (
+                    <option key={pd} value={pd}>
+                      {pd}
                     </option>
                   ))}
                 </select>
               ) : (
                 <input
                   type="text"
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
+                  value={perangkatDaerah}
+                  onChange={(e) => setPerangkatDaerah(e.target.value)}
                   placeholder="Opsional (ref_unit belum diisi)"
+                  className="input-field"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Unit Kerja (Eselon 3)
+              </label>
+              {ukOptions.length > 0 ? (
+                <select
+                  value={unitKerja}
+                  onChange={(e) => setUnitKerja(e.target.value)}
+                  className="input-field"
+                >
+                  <option value="">— Pilih Unit Kerja (opsional) —</option>
+                  {ukOptions.map((uk) => (
+                    <option key={uk} value={uk}>
+                      {uk}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={unitKerja}
+                  onChange={(e) => setUnitKerja(e.target.value)}
+                  placeholder="Bidang / Bagian / Irban (opsional)"
                   className="input-field"
                 />
               )}
